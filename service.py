@@ -259,7 +259,32 @@ def dispatch(
                             )
                         )
                         require(original_role in roles, 403, "DENIED")
-                        if row[1] == 202:
+                        terminal = workflow.stopped(q, key)
+                        delivery = q(
+                            "SELECT status,detail FROM delivery WHERE k=?", (key,)
+                        ).fetchone()
+                        phase = delivery[0] if delivery else None
+                        paused = phase in (
+                            "invalid",
+                            "denied",
+                            "review_required",
+                            "conflict",
+                        )
+                        if (
+                            terminal
+                            or phase == "reconcile"
+                            or (row[1] == 202 and paused)
+                        ):
+                            info = terminal or dict(
+                                status=delivery[0],
+                                detail=json.loads(delivery[1] or "null"),
+                            )
+                            q(
+                                "INSERT INTO cmd_audit(actor,action,trace,outcome) VALUES(?,?,?,?)",
+                                (actor, path[:256], trace, info["status"]),
+                            )
+                            return 200, dict(saved, **info)
+                        if row[1] == 202 or (delivery and delivery[0] == "waiting"):
                             q(
                                 "INSERT INTO cmd_audit(actor,action,trace,outcome) VALUES(?,?,?,?)",
                                 (actor, path[:256], trace, "pending"),
@@ -269,6 +294,9 @@ def dispatch(
                                 status="pending",
                                 traceId=trace,
                                 action="poll_operation",
+                                detail=json.loads(delivery[1] or "null")
+                                if delivery
+                                else None,
                             )
                 else:
                     require("reviewer" in roles or "export" in roles, 403, "DENIED")

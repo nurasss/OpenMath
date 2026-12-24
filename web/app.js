@@ -4,6 +4,10 @@ let derivedFrom;
 const translations = `Только просмотр. Создайте новый прогон|Тек оқу. Жаңа есеп жасаңыз|Read only. Create a new run
 Проверено|Тексерілді|Verified
 Допуск детали, мм|Бөлшек шегі, мм|Part tolerance, mm
+Опрос остановлен. Сверьте операцию на сервере.|Сұрау тоқтатылды. Сервердегі операцияны тексеріңіз.|Polling paused. Check the operation on the server.
+Повторить проверку по ID|ID арқылы қайта тексеру|Check again by ID
+Отложено без опроса|Сұраусыз кейінге қалдырылды|Held without polling
+Заменено операцией|Операциямен ауыстырылды|Replaced by operation
 Ожидается ответ|Жауап күтілуде|Waiting for response
 Проверить операцию|Операцияны тексеру|Check operation
 Сервер|Сервер|Server
@@ -807,7 +811,11 @@ for (const [key, title, path] of [
     if (path === "queue")
       el(v, "button", t("Отложенные команды"), async () => {
         const held = await api("/v1/held");
-        el(v, "pre", JSON.stringify(held.items, null, 2));
+        for(const entry of held.items){
+          el(v,"p",entry.operationId+" · "+(entry.replacement?t("Заменено операцией")+" "+entry.replacement:t("Отложено без опроса")));
+          el(v,"pre",JSON.stringify(entry,null,2));
+        }
+        if(!held.items.length)el(v,"p","0");
       });
     for (const item of data.items) {
       el(v, "pre", JSON.stringify(item, null, 2));
@@ -828,6 +836,10 @@ for (const [key, title, path] of [
           });
         }
       };
+      if(item.status==="reconcile"){
+        el(v,"p",t("Опрос остановлен. Сверьте операцию на сервере.")+" "+item.operationId);
+        el(v,"button",t("Повторить проверку по ID"),()=>send("recheck"));
+      }
       if (["denied", "retry", "invalid"].includes(item.status))
         el(v, "button", t("Повторить"), () => send("retry"));
       if (["review_required","invalid","conflict"].includes(item.status))

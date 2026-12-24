@@ -151,6 +151,49 @@ def decide(q, doc, rev, action, b, actor):
     return dict(status=state, artifactId=doc, rev=rev, action=action)
 
 
+# Bound the time a missing remote receipt can be polled without intervention.
+MISSING_GRACE = 900
+
+
+def stopped(q, key):
+    """Read old held records as well as current receipts, after authorisation."""
+    row = q(
+        """SELECT h.response,r.replacement FROM held h LEFT JOIN resolution_log r
+             ON h.k=r.original WHERE h.k=?""",
+        (key,),
+    ).fetchone()
+    if not row:
+        return None
+    receipt = json.loads(row[0])
+    info = dict(
+        status="held",
+        detail=receipt.get("deliveryDetail"),
+        operationId=json.loads(key)[1],
+    )
+    if row[1]:
+        info.update(status="replaced", replacement=json.loads(row[1])[1])
+    return info
+
+
+def keep(q, key, detail, replacement=None):
+    saved = json.loads(
+        q("SELECT response FROM cmd_outbox WHERE k=?", (key,)).fetchone()[0]
+    )
+    saved["deliveryDetail"] = json.loads(detail or "null")
+    q(
+        "INSERT INTO held SELECT k,request,? FROM cmd_outbox WHERE k=?",
+        (encode(saved), key),
+    )
+    # Keep the original idempotent result for completed local commands.
+    saved["status"] = "replaced" if replacement else "held"
+    if replacement:
+        saved["replacement"] = replacement
+    q(
+        "UPDATE cmd_ops SET status=200,response=? WHERE k=? AND status=202",
+        (encode(saved), key),
+    )
+
+
 def read(q, path, ref, roles, actor):
     if path == "/v1/audit":
         require("auditor" in roles and "export" in roles, 403, "DENIED")
@@ -162,7 +205,7 @@ def read(q, path, ref, roles, actor):
         require("editor" in roles, 403, "DENIED")
         return dict(
             items=[
-                dict(operationId=json.loads(k)[1], request=json.loads(raw))
+                dict(request=json.loads(raw), **stopped(q, k))
                 for k, raw in q("SELECT k,request FROM held")
                 if json.loads(k)[0] == actor
             ]
@@ -228,19 +271,42 @@ def read(q, path, ref, roles, actor):
     )
 
 
+def next_command(db, now):
+    # Only distinct artifact streams may bypass an unresolved receipt.
+    blocked: set[str] = set()
+    for row in db.execute("""SELECT o.k,o.request,c.fingerprint,d.attempts,d.status,d.due,d.detail
+        FROM cmd_outbox o JOIN cmd_ops c USING(k) LEFT JOIN delivery d USING(k)
+        ORDER BY o.rowid"""):
+        key, request, fp, attempts, state, due, raw = row
+        path, match, body = json.loads(request)
+        doc = path.split("/")[3] if path.startswith("/v1/artifacts/") else None
+        if blocked and not doc:
+            return None
+        if doc in blocked:
+            continue
+        detail = json.loads(raw or "null") or {}
+        paused = state in (
+            "denied",
+            "conflict",
+            "invalid",
+            "review_required",
+            "reconcile",
+        ) or (due and due > now)
+        if not paused:
+            return key, request, fp, attempts, state, detail
+        if doc and (state == "reconcile" or "missingSince" in detail):
+            blocked.add(doc)
+            continue
+        return None
+    return None
+
+
 def deliver(db, transport, now=None, verify=None):
-    """Deliver the oldest outstanding command. Receiver must deduplicate retries."""
     now = time.time() if now is None else now
-    row = db.execute("""SELECT o.k,request,fingerprint,attempts,status_d,due FROM cmd_outbox o
-        JOIN cmd_ops USING(k) LEFT JOIN (SELECT k,status AS status_d,attempts,due FROM delivery)
-        USING(k) ORDER BY o.rowid LIMIT 1""").fetchone()
+    row = next_command(db, now)
     if not row:
         return
-    key, request, fp, attempts, state, due = row
-    if state in ("denied", "conflict", "invalid", "review_required") or (
-        due and due > now
-    ):
-        return
+    key, request, fp, attempts, state, previous = row
     actor, op = json.loads(key)
     path, match, body = json.loads(request)
     invalid = hashlib.sha256(request.encode()).hexdigest() != fp
@@ -313,11 +379,11 @@ def deliver(db, transport, now=None, verify=None):
     with db:
         db.execute("BEGIN IMMEDIATE")
         current = db.execute(
-            """SELECT fingerprint,d.attempts FROM cmd_outbox JOIN cmd_ops USING(k)
+            """SELECT fingerprint,d.attempts,d.status FROM cmd_outbox JOIN cmd_ops USING(k)
             LEFT JOIN delivery d USING(k) WHERE k=?""",
             (key,),
         ).fetchone()
-        if not current or tuple(current) != (fp, attempts):
+        if not current or tuple(current) != (fp, attempts, state):
             return
         if code in (200, 201) and result.get("operationId") == op:
             if db.execute(
@@ -359,6 +425,26 @@ def deliver(db, transport, now=None, verify=None):
                 ).fetchone()
                 else {},
             )
+        if polling or state in ("denied", "invalid", "conflict"):
+            detail = dict(detail or {})
+            detail.update(
+                httpStatus=code,
+                code=str(result.get("code") or f"HTTP_{code}")[:96],
+                traceId=str(result.get("traceId") or "")[:160],
+                requestedAt=now,
+                pollOnly=polling,
+            )
+            if polling and code == 404:
+                detail.update(
+                    missingSince=previous.get("missingSince", now),
+                    action="poll_operation",
+                )
+                if now - detail["missingSince"] >= MISSING_GRACE:
+                    state = "reconcile"
+                    detail.update(action="recheck_operation")
+                    due = 0
+            elif polling and code >= 500 and "missingSince" in previous:
+                detail.update(missingSince=previous["missingSince"])
         db.execute(
             "INSERT OR REPLACE INTO delivery VALUES(?,?,?,?,?)",
             (key, state, count, due, encode(detail)),
@@ -392,19 +478,32 @@ def resolve(db, op, body, actor="owner"):
             path, match, original = json.loads(raw)
             ref = re.fullmatch(r"/v1/artifacts/([\w.:-]+)/revisions", path)
             result = dict(traceId=trace, operationId=op)
-            if action == "retry":
+            if action == "recheck":
+                require(state == "reconcile", 409, "INVALID_STATE")
+                info = json.loads(detail)
+                info.pop("missingSince", None)
+                info.update(action="poll_operation")
+                db.execute(
+                    "UPDATE delivery SET status='waiting',due=0,detail=? WHERE k=?",
+                    (encode(info), key),
+                )
+                result.update(status="waiting")
+            elif action == "retry":
                 require(state in ("denied", "retry", "invalid"), 409, "NOT_RETRYABLE")
-                db.execute("UPDATE delivery SET status='retry',due=0 WHERE k=?", (key,))
+                retry = (
+                    "waiting"
+                    if (json.loads(detail or "null") or {}).get("pollOnly")
+                    else "retry"
+                )
+                db.execute("UPDATE delivery SET status=?,due=0 WHERE k=?", (retry, key))
             elif action == "hold":
                 require(
                     state in ("review_required", "conflict", "invalid"),
                     409,
                     "INVALID_STATE",
                 )
-                db.execute(
-                    "INSERT INTO held SELECT k,request,response FROM cmd_outbox WHERE k=?",
-                    (key,),
-                )
+                keep(db.execute, key, detail)
+                result.update(status="held")
                 db.execute("DELETE FROM cmd_outbox WHERE k=?", (key,))
                 db.execute("DELETE FROM delivery WHERE k=?", (key,))
             else:
@@ -450,10 +549,7 @@ def resolve(db, op, body, actor="owner"):
                     "INSERT INTO cmd_ops VALUES(?,?,?,?)",
                     (k, hashlib.sha256(request.encode()).hexdigest(), 202, saved),
                 )
-                db.execute(
-                    "INSERT INTO held SELECT k,request,response FROM cmd_outbox WHERE k=?",
-                    (key,),
-                )
+                keep(db.execute, key, detail, replacement)
                 db.execute("DELETE FROM delivery WHERE k=?", (key,))
                 db.execute(
                     "UPDATE cmd_outbox SET k=?,request=?,response=? WHERE k=? AND rowid=?",
@@ -468,7 +564,7 @@ def resolve(db, op, body, actor="owner"):
                     (key, k, detail, action),
                 )
                 result.update(replacement=replacement, artifactId=dest, rev=base + 1)
-            status, outcome = 200, "ok"
+            status, outcome = 200, action
         except (TypeError, ValueError, KeyError, Problem) as exc:
             db.rollback()
             status, outcome = (
