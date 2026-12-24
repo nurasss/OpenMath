@@ -304,7 +304,10 @@ def deliver(db, transport, now=None, verify=None):
     if match is not None:
         headers["If-Match"] = match
     try:
-        code, result = transport(actor, path, headers, body)
+        if state == "waiting":
+            code, result = transport(actor, "/v1/operations/" + op, {}, None)
+        else:
+            code, result = transport(actor, path, headers, body)
     except OSError:
         code, result = 503, {}
     with db:
@@ -335,9 +338,12 @@ def deliver(db, transport, now=None, verify=None):
             db.execute("DELETE FROM cmd_outbox WHERE k=?", (key,))
             db.execute("DELETE FROM delivery WHERE k=?", (key,))
             return "sent"
+        polling = state == "waiting" or (
+            code == 202 and result.get("operationId") == op
+        )
         count = (attempts or 0) + 1
         state = {403: "denied", 409: "conflict", 412: "conflict", 422: "invalid"}.get(
-            code, "retry"
+            code, "waiting" if polling else "retry"
         )
         due = now + min(300, 2 ** min(count, 9))
         detail = result.get("conflict") if state == "conflict" else None

@@ -4,6 +4,8 @@ let derivedFrom;
 const translations = `Только просмотр. Создайте новый прогон|Тек оқу. Жаңа есеп жасаңыз|Read only. Create a new run
 Проверено|Тексерілді|Verified
 Допуск детали, мм|Бөлшек шегі, мм|Part tolerance, mm
+Ожидается ответ|Жауап күтілуде|Waiting for response
+Проверить операцию|Операцияны тексеру|Check operation
 Сервер|Сервер|Server
 Нет связи|Байланыс жоқ|Offline
 Изменения сохранены в черновике|Өзгерістер жобада сақталды|Changes saved in draft
@@ -810,6 +812,7 @@ for (const [key, title, path] of [
     for (const item of data.items) {
       el(v, "pre", JSON.stringify(item, null, 2));
       if (path !== "queue") continue;
+      if(item.status==="waiting")el(v,"p",t("Ожидается ответ"));
       const send = async (action, fields = {}) => {
         const reply = await api("/v1/queue/" + item.operationId, {
           action,
@@ -817,6 +820,13 @@ for (const [key, title, path] of [
         });
         await $("outbox").onclick();
         el(v, "pre", JSON.stringify(reply, null, 2));
+        if(reply.replacement){
+          const display=el(v,"p",t("Ожидается ответ"));
+          el(v,"button",t("Проверить операцию"),async()=>{
+            const current=await api("/v1/operations/"+reply.replacement);
+            display.textContent=current.status==="pending"?t("Ожидается ответ"):JSON.stringify(current);
+          });
+        }
       };
       if (["denied", "retry", "invalid"].includes(item.status))
         el(v, "button", t("Повторить"), () => send("retry"));

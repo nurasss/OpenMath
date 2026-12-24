@@ -89,9 +89,18 @@ class Release(unittest.TestCase):
         self.assertEqual(
             workflow.resolve(self.db, "3", dict(body, serverRev=2))[0], 412
         )
-        self.assertEqual(workflow.resolve(self.db, "3", body)[0], 200)
+        status, reply = workflow.resolve(self.db, "3", body)
+        self.assertEqual(status, 200)
+        location = "/v1/operations/" + reply["replacement"]
+        code, pending = service.dispatch(self.db, "GET", location, {}, {})
+        self.assertEqual((code, pending["action"]), (202, "poll_operation"))
+        self.assertEqual(
+            service.dispatch(self.db, "GET", location, {}, {}, roles=["reader"])[0], 403
+        )
         self.assertEqual(workflow.resolve(self.db, "3", body)[0], 409)
         self.assertEqual(workflow.deliver(self.db, self.send), "sent")
+        code, finished = service.dispatch(self.db, "GET", location, {}, {})
+        self.assertEqual((code, finished["rev"]), (200, 2))
         self.assertEqual(
             workflow.snapshot(self.peer.execute, "q", 2), dict(cells=body["cells"])
         )

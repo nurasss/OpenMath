@@ -255,3 +255,53 @@ for call in [lambda:open('README.md'),socket.socket,lambda:os.execv('/bin/false'
         report = review(state, db)
         self.assertEqual(report["invalidRuns"], [rid])
         self.assertEqual(report["reviewRecipients"][0]["eventId"], "affected")
+
+    def test_poll(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        code, _ = service.dispatch(
+            db,
+            "POST",
+            "/v1/artifacts/d/revisions",
+            {"If-Match": "0", "Idempotency-Key": "id"},
+            dict(cells=[]),
+        )
+        self.assertEqual(code, 201)
+        paths = []
+
+        def send(actor, path, headers, body):
+            paths.append(path)
+            if len(paths) == 1:
+                return 202, dict(operationId="id")
+            self.assertIsNone(body)
+            return 200, dict(operationId="id", rev=1)
+
+        self.assertEqual(workflow.deliver(db, send, 0), "waiting")
+        self.assertEqual(workflow.deliver(db, send, 3), "sent")
+        self.assertEqual(paths, ["/v1/artifacts/d/revisions", "/v1/operations/id"])
+
+    def test_errors(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        p = packet("ParameterSet", "limit", 1)
+        cases: list[tuple[int, dict, dict]] = [
+            (403, dict(roles=[]), p),
+            (409, dict(available=False), p),
+            (422, {}, dict(p, schemaVersion=45)),
+            (429, {}, dict(p, extra="a" * 8000000)),
+        ]
+        for code, kwargs, body in cases:
+            status, problem = service.dispatch(
+                db, "POST", "/v1/transfers", {}, body, **kwargs
+            )
+            self.assertEqual(status, code)
+            self.assertTrue(all(problem[k] for k in ("code", "traceId", "action")))
+        status, problem = service.dispatch(
+            db,
+            "POST",
+            "/v1/artifacts/d/revisions",
+            {"If-Match": "2", "Idempotency-Key": "id"},
+            dict(cells=[]),
+        )
+        self.assertEqual(status, 412)
+        self.assertTrue(all(problem[k] for k in ("code", "traceId", "action")))

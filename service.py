@@ -242,7 +242,9 @@ def dispatch(
                 if read[1] == "operations":
                     require(roles, 403, "DENIED")
                     key = encode([actor, read[2]])
-                    row = q("SELECT response FROM cmd_ops WHERE k=?", (key,)).fetchone()
+                    row = q(
+                        "SELECT response,status FROM cmd_ops WHERE k=?", (key,)
+                    ).fetchone()
                     if row:
                         saved = json.loads(row[0])
                         original_role = (
@@ -257,6 +259,17 @@ def dispatch(
                             )
                         )
                         require(original_role in roles, 403, "DENIED")
+                        if row[1] == 202:
+                            q(
+                                "INSERT INTO cmd_audit(actor,action,trace,outcome) VALUES(?,?,?,?)",
+                                (actor, path[:256], trace, "pending"),
+                            )
+                            return 202, dict(
+                                saved,
+                                status="pending",
+                                traceId=trace,
+                                action="poll_operation",
+                            )
                 else:
                     require("reviewer" in roles or "export" in roles, 403, "DENIED")
                     row = q(
