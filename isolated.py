@@ -3,6 +3,7 @@
 import json
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 MAX_REPLY = 8 * 1024 * 1024
@@ -12,24 +13,44 @@ class CalculationLimit(ValueError):
     """Keep the current draft intact if a worker terminates prematurely."""
 
 
-def calculate(cells):
-    request = json.dumps(cells, allow_nan=False).encode("ascii")
-    try:
-        child = subprocess.run(
-            [sys.executable, "-I", "-B", "-S", str(Path(__file__).resolve())],
+def releasable(rows):
+    return bool(rows) and all(
+        row.get("status") == "ok"
+        and row.get("value") is not None
+        and not row.get("error")
+        for row in rows
+    )
+
+
+def worker(script, request, timeout, limit):
+    if sys.platform != "linux":
+        raise CalculationLimit("Обязательная изоляция ОС недоступна")
+    with tempfile.TemporaryFile() as output:
+        subprocess.run(
+            [sys.executable, "-I", "-B", "-S", str(Path(script).resolve())],
             input=request,
-            stdout=subprocess.PIPE,
+            stdout=output,
             stderr=subprocess.DEVNULL,
-            timeout=3,
+            timeout=timeout,
             check=True,
             close_fds=True,
         )
-        return json.loads(child.stdout)
+        output.seek(0)
+        reply = output.read(limit + 1)
+        if len(reply) > limit:
+            raise CalculationLimit("Слишком большой результат")
+        return reply
+
+
+def calculate(cells):
+    request = json.dumps(cells, allow_nan=False).encode("ascii")
+    try:
+        return json.loads(worker(__file__, request, 3, MAX_REPLY))
     except (subprocess.SubprocessError, json.JSONDecodeError) as e:
         raise CalculationLimit("Лимит ресурсов или ошибка вычислителя") from e
 
 
-def restrict_linux(memory_mb=256):
+def restrict_linux(memory_mb=256, output_limit=MAX_REPLY):
     import ctypes as c
     import errno
     import resource
@@ -38,12 +59,16 @@ def restrict_linux(memory_mb=256):
         (resource.RLIMIT_CPU, 2),
         (resource.RLIMIT_AS, memory_mb << 20),
         (resource.RLIMIT_CORE, 0),
-        (resource.RLIMIT_FSIZE, 0),
+        (resource.RLIMIT_FSIZE, output_limit),
     ]:
         hard = resource.getrlimit(key)[1]
         limit = maximum if hard == resource.RLIM_INFINITY else min(maximum, hard)
         resource.setrlimit(key, (limit, limit))
 
+    import codecs
+
+    for charset in ("cp437", "utf-8-sig", "utf-16", "utf-32"):
+        codecs.lookup(charset)
     # With inherited descriptors closed, deny creation of sockets and io_uring.
     lib = c.CDLL("libseccomp.so.2")
     lib.seccomp_init.argtypes = [c.c_uint32]
@@ -55,9 +80,41 @@ def restrict_linux(memory_mb=256):
     if not ctx:
         raise RuntimeError("seccomp_init")
     deny = 0x00050000 | errno.EPERM
-    for name in (b"socket", b"socketpair", b"io_uring_setup"):
+    for name in (
+        b"socket",
+        b"socketpair",
+        b"io_uring_setup",
+        b"open",
+        b"openat",
+        b"openat2",
+        b"creat",
+        b"execve",
+        b"execveat",
+        b"fork",
+        b"vfork",
+        b"clone",
+        b"clone3",
+        b"unlink",
+        b"unlinkat",
+        b"rename",
+        b"renameat",
+        b"renameat2",
+        b"mkdir",
+        b"mkdirat",
+        b"truncate",
+        b"link",
+        b"linkat",
+        b"symlink",
+        b"symlinkat",
+        b"rmdir",
+        b"chmod",
+        b"fchmodat",
+        b"ptrace",
+        b"mount",
+        b"open_by_handle_at",
+    ):
         number = lib.seccomp_syscall_resolve_name(name)
-        if number < 0 or lib.seccomp_rule_add(ctx, deny, number, 0):
+        if number == -1 or lib.seccomp_rule_add(ctx, deny, number, 0):
             raise RuntimeError("seccomp_rule_add")
     if lib.seccomp_load(ctx):
         raise RuntimeError("seccomp_load")

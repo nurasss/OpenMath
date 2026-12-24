@@ -27,14 +27,17 @@ def transport(config):
             http.client.HTTPSConnection(host, port, context=ctx, timeout=12)
         ) as conn:
             conn.request(
-                "POST",
+                "GET" if body is None else "POST",
                 path,
-                json.dumps(body),
+                None if body is None else json.dumps(body),
                 {**headers, "Content-Type": "application/json"},
             )
             response = conn.getresponse()
             try:
-                result = json.loads(response.read(8_000_001))
+                raw = response.read(8_000_001)
+                if len(raw) > 8_000_000:
+                    raise ValueError("response limit")
+                result = json.loads(raw)
                 if not isinstance(result, dict):
                     raise ValueError()
             except ValueError as err:
@@ -45,14 +48,24 @@ def transport(config):
 
 
 def schedule(root, config):
+    import app
+    import exchange
+    from storage import Store
+
     send = transport(config)
+    store = Store(root / "project")
+
+    def verify(packet):
+        expected = service.encode(packet)
+        exchange.prepare(store.load(), packet, app.replay)
+        return service.encode(packet) == expected
 
     def loop():
         with closing(sqlite3.connect(root / "api.sqlite")) as db:
             db.executescript(service.SCHEMA + workflow.SCHEMA)
             while True:
                 try:
-                    if workflow.deliver(db, send) == "sent":
+                    if workflow.deliver(db, send, verify=verify) == "sent":
                         continue
                 except (OSError, http.client.HTTPException, sqlite3.Error) as err:
                     logging.warning("SYNC-12 %s", type(err).__name__)

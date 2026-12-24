@@ -16,3 +16,6 @@ node_modules/
 /OpenMath.spdx.json
 /SHA256SUMS
 /provenance.json
+/evidence/
+/SHA256SUMS.sig
+/OpenMath-v1.1.0-*.zip

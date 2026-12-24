@@ -29,6 +29,13 @@ registerHooks({
   const applied = decideInbound(doc, packet, "accept");
   assert.equal(applied.designValues[0].value, 120);
   assert.equal(decideInbound(applied, packet, "accept"), applied);
+  const {writePackage,readPackage}=await load("package");
+  async function reopen(snapshot) {
+    return (await readPackage(await writePackage({doc:snapshot,rev:1,owner:"test",releases:[]}))).doc;
+  }
+  assert.deepEqual((await reopen(applied)).designValues,applied.designValues);
+  const postponed=decideInbound(doc,packet,"postpone");
+  assert.equal((await reopen(postponed)).designValues.length,0);
   const wrong = structuredClone(packet);
   wrong.payload.values[0].unit = "V";
   assert.throws(

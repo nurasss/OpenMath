@@ -16,6 +16,20 @@ from pathlib import Path
 import admin
 import service
 from admin import ROLES
+from storage import decode
+
+
+def verify_source(folder, packet):
+    # Separate operator-controlled, project-local allowlist. No upload route.
+    encoded = service.encode(packet).encode()
+    source = folder / "confirmed" / (hashlib.sha256(encoded).hexdigest() + ".json")
+    if (
+        source.is_symlink()
+        or not source.is_file()
+        or source.stat().st_size != len(encoded)
+        or source.read_bytes() != encoded
+    ):
+        raise service.Problem(422, "SOURCE_UNVERIFIED")
 
 
 def identity(config, der):
@@ -77,7 +91,7 @@ class Commands(BaseHTTPRequestHandler):
                 length = int(self.headers["Content-Length"])
                 if not 0 < length <= 8000000:
                     return self.error(429, "LIMIT", "reduce_request")
-                body = json.loads(self.rfile.read(length))
+                body = decode(self.rfile.read(length))
             except (ValueError, TypeError, RecursionError):
                 return self.error(422, "INVALID_PROFILE", "check_request")
         org = principal.pop("org")
@@ -122,12 +136,17 @@ class Commands(BaseHTTPRequestHandler):
                         and len(body["cells"]) > settings["maxCells"]
                     ):
                         return self.error(429, "LIMIT", "reduce_request")
+
+                    def trusted(packet):
+                        verify_source(folder, packet)
+
                     status, result = service.dispatch(
                         db,
                         self.command,
                         self.path,
                         dict(self.headers.items()),
                         body,
+                        prepare=trusted,
                         **principal,
                     )
         except (OSError, sqlite3.Error):

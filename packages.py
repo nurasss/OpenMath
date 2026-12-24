@@ -9,9 +9,9 @@ from zipfile import ZipFile, ZipInfo
 FILES = (
     "admin app engine exchange formats isolated links ops service storage sync team workflow"
 ).split()
-DEB = "openmath_1.0~rc1_all.deb"
+DEB = "openmath_1.1.0~rc1_all.deb"
 CONTROL = b"""Package: openmath
-Version: 1.0~rc1
+Version: 1.1.0~rc1
 Architecture: all
 Maintainer: OpenMath
 Depends: python3 (>= 3.11), libseccomp2
@@ -78,7 +78,7 @@ def package(stage, tmp):
     paths = (
         [stage / (name + ".py") for name in FILES]
         + list((stage / "web").glob("*"))
-        + [stage / "README.md"]
+        + [stage / "README.md", stage / "V1.1.md"]
     )
     files = {p.relative_to(stage).as_posix(): p.read_bytes() for p in paths}
     deb(tmp / DEB, files)

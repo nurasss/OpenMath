@@ -31,7 +31,10 @@ def validate_run(run):
     require(isinstance(run.get("runId"), str) and 0 < len(run["runId"]) <= 256)
     require(type(run.get("expressionRev")) is int and run["expressionRev"] >= 1)
     require(type(run.get("precision")) is int and 0 <= run["precision"] <= 12)
-    require(run.get("engineVersion") == ENGINE_VERSION and run.get("status") == "ok")
+    require(
+        run.get("engineVersion") in ("1.0", ENGINE_VERSION)
+        and run.get("status") == "ok"
+    )
     require(
         run.get("tolerance") == 1e-6
         and type(run.get("seed")) is int
@@ -105,25 +108,19 @@ def parse_csv(raw: bytes, delimiter: str, gap: str):
     require(not NUMBER.fullmatch(gap) or number(gap) != 0)
     options = json.dumps([delimiter, gap]).encode("ascii")
     try:
-        process = subprocess.run(
-            [sys.executable, "-I", "-S", "-B", str(Path(__file__).resolve())],
-            input=options + b"\n" + raw,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            check=True,
-            timeout=3,
-            close_fds=True,
-        )
+        from isolated import worker
+
+        process = worker(__file__, options + b"\n" + raw, 3, 8 * 1024 * 1024)
     except subprocess.SubprocessError as e:
         raise ValueError("Проверьте разделитель, числа, размер и заголовки CSV") from e
-    return json.loads(process.stdout)
+    return json.loads(process)
 
 
 if __name__ == "__main__":
     if sys.platform == "linux":
         from isolated import restrict_linux
 
-        restrict_linux(768)
+        restrict_linux(768, 8 * 1024 * 1024)
     options = json.loads(sys.stdin.buffer.readline())
     series = read_series(sys.stdin.buffer.read(), *options)
     sys.stdout.buffer.write(json.dumps(series, allow_nan=False).encode("ascii"))

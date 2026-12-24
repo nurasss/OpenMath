@@ -102,7 +102,9 @@ class TLS(unittest.TestCase):
                 client = ssl.create_default_context(cafile=str(root / "ca.pem"))
                 client.load_cert_chain(root / "user.pem", root / "user.key")
 
-                def post(org, role, **body):
+                def post(
+                    org, role, path="/v1/artifacts/sheet/revisions", key="one", **body
+                ):
                     member = dict(org=org, project="local", actor="user", roles=[role])
                     members.write_text(json.dumps({fingerprint: member}))
                     with closing_connection(
@@ -110,10 +112,10 @@ class TLS(unittest.TestCase):
                     ) as conn:
                         conn.request(
                             "POST",
-                            "/v1/artifacts/sheet/revisions",
+                            path,
                             json.dumps(body),
                             {
-                                "Idempotency-Key": "one",
+                                "Idempotency-Key": key,
                                 "If-Match": "0",
                                 "Content-Type": "application/json",
                             },
@@ -127,6 +129,41 @@ class TLS(unittest.TestCase):
                     self.assertEqual(post("a", "editor", author="admin")[0], 403)
                     self.assertEqual(post("b", "editor", cells=[], precision=3)[0], 201)
                     self.assertEqual(post("a", "editor", projectId="other")[0], 403)
+                    for doc, cells, valid in [
+                        ("empty", [], False),
+                        (
+                            "bad",
+                            [
+                                dict(
+                                    name="R",
+                                    expr="solve([[1,2,3],[4,5,6],[7,8,9]],[6,15,25])",
+                                    unit="",
+                                )
+                            ],
+                            False,
+                        ),
+                        ("good", [dict(name="R", expr="2+3×4", unit="")], True),
+                    ]:
+                        path = "/v1/artifacts/" + doc + "/"
+                        self.assertEqual(
+                            post("a", "editor", path + "revisions", doc, cells=cells)[
+                                0
+                            ],
+                            201,
+                        )
+                        for action, role, expected in [
+                            ("submit", "editor", 200),
+                            ("approve", "reviewer", 200 if valid else 422),
+                            ("publish", "publisher", 200 if valid else 409),
+                        ]:
+                            op = doc + "-" + action
+                            self.assertEqual(
+                                post(
+                                    "a", role, path + "1/" + action, op, operationId=op
+                                )[0],
+                                expected,
+                            )
+                    self.assertEqual(post("a", "editor", cells=[])[0], 201)
                     config = root / "client.json"
                     config.write_text(
                         json.dumps(
@@ -154,6 +191,19 @@ class TLS(unittest.TestCase):
                         self.assertFalse(
                             db.execute("SELECT * FROM cmd_outbox").fetchall()
                         )
+                    code, remote = sync.transport(config)(
+                        "owner", "/v1/artifacts/sheet/latest", {}, None
+                    )
+                    self.assertEqual(
+                        (code, remote["rev"], remote["body"]["cells"]), (200, 1, [])
+                    )
+                    members.write_text("{}")
+                    self.assertEqual(
+                        sync.transport(config)(
+                            "owner", "/v1/artifacts/sheet/latest", {}, None
+                        )[0],
+                        403,
+                    )
                     with closing(sqlite3.connect(root / "a/local/api.sqlite")) as peer:
                         self.assertEqual(
                             peer.execute(

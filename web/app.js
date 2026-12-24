@@ -1,6 +1,24 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
-const translations = `Черновик|Жоба|Draft
+let derivedFrom;
+const translations = `Только просмотр. Создайте новый прогон|Тек оқу. Жаңа есеп жасаңыз|Read only. Create a new run
+Проверено|Тексерілді|Verified
+Допуск детали, мм|Бөлшек шегі, мм|Part tolerance, mm
+Сервер|Сервер|Server
+Нет связи|Байланыс жоқ|Offline
+Изменения сохранены в черновике|Өзгерістер жобада сақталды|Changes saved in draft
+Проверьте формулы. Прогон не записан|Формулаларды тексеріңіз. Есеп сақталмады|Check formulas. Run not recorded
+Запросите доступ|Рұқсат сұраңыз|Request access
+Проверьте данные|Деректерді тексеріңіз|Check input
+Сравните версии|Нұсқаларды салыстырыңыз|Compare revisions
+Проверьте источник|Дереккөзді тексеріңіз|Check the source
+Повторите позже|Кейін қайталаңыз|Try again later
+Точки|Нүктелер|Points
+Назад|Артқа|Previous
+Вперёд|Алға|Next
+Ячейки|Ұяшықтар|Cells
+Прогоны|Есептер|Runs
+Черновик|Жоба|Draft
 На проверке|Тексерілуде|In review
 Утверждено|Бекітілді|Approved
 Опубликовано|Жарияланды|Published
@@ -51,6 +69,11 @@ const translations = `Черновик|Жоба|Draft
 Деление на ноль|Нөлге бөлу|Division by zero
 Имя неверно или повторяется|Атау қате немесе қайталанады|Invalid or duplicate name
 Цикл|Цикл|Cycle
+Система несовместима|Жүйе үйлесімсіз|Inconsistent system
+Бесконечно много решений|Шешімдер саны шексіз|Infinitely many solutions
+Плохая обусловленность. Проверьте коэффициенты|Коэффициенттерді тексеріңіз|Ill-conditioned system. Check coefficients
+Превышен допуск|Рұқсат шегінен асты|Tolerance exceeded
+Потеря точности|Дәлдік жоғалды|Precision loss
 Сравнение|Салыстыру|Compare
 База|Негіз|Base
 Мои изменения|Менің өзгерістерім|My changes
@@ -142,7 +165,10 @@ function status(s) {
   $("status").textContent = t(s);
 }
 window.onunhandledrejection = (e) => {
-  const msg = t("Ошибка") + " · " + e.reason.message;
+  const problem=e.reason.problem;
+  const action=({INVALID_RUN:"Проверьте формулы. Прогон не записан",DENIED:"Запросите доступ",BASE_CHANGED:"Сравните версии",SOURCE:"Проверьте источник",SOURCE_UNVERIFIED:"Проверьте источник",OFFLINE:"Нет связи",LIMIT:"Повторите позже"})[e.reason.message];
+  const msg = t("Ошибка") + " · " + (problem?t(action||"Проверьте данные"):e.reason.message);
+  $("status").title=problem?[problem.code,problem.traceId].join(" · "):"";
   if (e.reason.message === "STORAGE" && !$("emergency")) {
     const button = el(
       $("backup").parentElement,
@@ -178,7 +204,7 @@ async function api(path, data, blob = false, extra = {}) {
     if (err.code === "BASE_CHANGED" && !err.conflict) await compareDraft();
     if (err.conflict)
       el($("vbody"), "pre", JSON.stringify(err.conflict, null, 2));
-    throw Error(err.code);
+    throw Object.assign(Error(err.code),{problem:err});
   }
   return path === "/backup" ? r.blob() : r.json();
 }
@@ -192,12 +218,13 @@ function download(data, name) {
 function save(record = false) {
   clearTimeout(timer);
   const id = edit,
-    body = structuredClone({ cells: state.cells, precision: state.precision });
+    body = structuredClone({ cells: state.cells, precision: state.precision, derivedFrom });
   const job = queue.then(async () => {
     const r = await api(record ? "/run" : "/save", body);
     state.version = r.version;
     baseCells = body.cells;
     if (r.run) {
+      derivedFrom = undefined;
       state.runs.push(r.run);
       historyList();
     }
@@ -216,6 +243,9 @@ function changed() {
   edit++;
   status("Изменено");
   results = [];
+  $("axes").replaceChildren();
+  $("points").replaceChildren();
+  $("plot").getContext("2d").clearRect(0,0,1120,360);
   show();
   clearTimeout(timer);
   timer = setTimeout(() => {
@@ -303,6 +333,7 @@ function show() {
   $("run").disabled = !results.length || results.some((r) => r.status !== "ok");
 }
 function render() {
+  for (const c of state.cells) c.objectId ??= crypto.randomUUID();
   $("digits").value = state.precision;
   $("rows").replaceChildren();
   state.cells.forEach((c, i) => {
@@ -342,7 +373,7 @@ function historyList() {
       $("history"),
       "button",
       "#" +
-        r.expressionRev +
+        r.expressionRev + (r.verification==="quarantined" ? " ⚠ "+t("Только просмотр. Создайте новый прогон") : "") +
         " · " +
         new Date(r.date).toLocaleString(lang, {
           timeZone: "Asia/Almaty",
@@ -360,6 +391,7 @@ $("add").onclick = () => {
 };
 $("digits").onchange = () => {
   state.precision = Math.max(0, Math.min(12, Math.trunc(+$("digits").value)));
+  for (const c of state.cells) c.objectId ??= crypto.randomUUID();
   $("digits").value = state.precision;
   changed();
 };
@@ -370,7 +402,9 @@ $("backup").onclick = async () => {
   download(await api("/backup"), "OpenMath.zip");
 };
 $("restore").onchange = async (e) => {
-  if (e.target.files[0] && confirm(t("Заменить лист?"))) {
+  if (!e.target.files[0]) return;
+  const preview=await api("/inspect",e.target.files[0],true);
+  if (confirm(t("Ячейки")+" "+preview.cells+" · "+t("Прогоны")+" "+preview.runs+" · "+preview.bytes+" B\n"+t("Заменить лист?"))) {
     await save();
     const id = crypto.randomUUID(),
       url = "/jobs/" + id;
@@ -405,6 +439,8 @@ function openRun(r) {
   run = r;
   $("report").replaceChildren();
   $("message").replaceChildren();
+  const blocked = r.verification==="quarantined";
+  el($("report"),"strong",blocked?t("Только просмотр. Создайте новый прогон"):r.verification==="verified"?t("Проверено"):"");
   el($("report"), "h2", "OpenMath / #" + r.expressionRev);
   el(
     $("report"),
@@ -421,12 +457,12 @@ function openRun(r) {
         " → " +
         format(r.results[i], r.precision) +
         "\n" +
-        JSON.stringify(r.results[i].inputs),
+        JSON.stringify(r.results[i]),
     );
   });
   $("offer").disabled =
     !state.runs.some((x) => x.runId === r.runId) ||
-    !["mm", "мм"].includes(r.cells[index]?.unit) ||
+    !["mm", "мм","cm","см","m","м"].includes(r.cells[index]?.unit) ||
     JSON.stringify(state.cells, ["name", "expr", "unit"]) !==
       JSON.stringify(r.cells, ["name", "expr", "unit"]);
   $("offer").textContent = (r.cells[index]?.name || "") + " → OpenSolid";
@@ -436,6 +472,8 @@ function openRun(r) {
       r.runId !== state.runs.find((x) => x.runId === r.runId)?.runId ||
       JSON.stringify(state.cells, ["name", "expr", "unit"]) !==
         JSON.stringify(r.cells, ["name", "expr", "unit"]);
+  for(const key of ["json","svg","pdf"]) $(key).disabled=blocked;
+  if(blocked) for(const key of ["offer","electric","bi","sheet"]) $(key).disabled=true;
   $("detail").showModal();
 }
 $("repeat").onclick = async () => {
@@ -445,6 +483,7 @@ $("repeat").onclick = async () => {
 };
 $("copy").onclick = () => {
   if (confirm(t("Заменить лист?"))) {
+    derivedFrom=run.runId;
     state.cells = structuredClone(run.cells);
     state.precision = run.precision;
     index = 0;
@@ -471,6 +510,7 @@ $("svg").onclick = () => {
   download(new XMLSerializer().serializeToString(s), run.runId + ".svg");
 };
 $("offer").onclick = async () => {
+  const factor=({m:1000,"м":1000,cm:10,"см":10,mm:1,"мм":1})[run.results[index].unit];
   const packet = {
     schemaVersion: 1,
     eventId: crypto.randomUUID(),
@@ -485,8 +525,8 @@ $("offer").onclick = async () => {
       index,
       runId: run.runId,
       value: run.results[index].value,
-      unit: "mm",
-      tolerance: run.tolerance,
+      unit: ({1:"mm",10:"cm",1000:"m"})[factor],
+      tolerance: Number($("physical").value)/factor,
     },
   };
   const p = await api("/v1/transfers", packet),
@@ -509,6 +549,29 @@ $("offer").onclick = async () => {
   }
 };
 function plot(points, x, y) {
+  const region=$("points");
+  region.replaceChildren();
+  const table=el(region,"table","");
+  el(table,"caption",t("Точки"));
+  const header=table.createTHead().insertRow();
+  for (const name of [x,y]) el(header,"th",name);
+  const rows=table.createTBody();
+  let offset=0;
+  const prev=el(region,"button",t("Назад"),()=>page(-50));
+  const next=el(region,"button",t("Вперёд"),()=>page(50));
+  function page(step){
+    offset+=step;
+    rows.replaceChildren();
+    for(const [a,b] of points.slice(offset,offset+50)){
+      const row=rows.insertRow();
+      row.tabIndex=0;
+      row.insertCell().textContent=a;
+      row.insertCell().textContent=b??"—";
+    }
+    prev.disabled=offset===0;
+    next.disabled=offset+50>=points.length;
+  }
+  page(0);
   const canvas = $("plot"),
     ctx = canvas.getContext("2d");
   ctx.clearRect(0, 0, 1120, 360);
@@ -578,10 +641,10 @@ $("series").onclick = () => {
     unit = results[index]?.unit;
   plot(
     state.runs.map((r) => {
-      const v = r.results[r.cells.findIndex((c) => c.name === name)];
+      const v = r.results[r.cells.findIndex((c) => c.objectId && c.objectId === state.cells[index]?.objectId)];
       return [
         r.expressionRev,
-        v?.unit === unit && typeof v.value === "number" ? v.value : null,
+        r.verification!=="quarantined" && v?.unit === unit && typeof v.value === "number" ? v.value : null,
       ];
     }),
     "#",
@@ -964,3 +1027,37 @@ async function compareDraft() {
     await save();
   });
 }
+
+async function remoteNotice(){
+  const button=$("remote");
+  try{
+    const head=await api("/remote/head");
+    if(!head.enabled)return;
+    button.hidden=false;
+    button.textContent=t("Сервер")+" #"+head.rev+" "+(head.status?stateLabel(head.status):"");
+  } catch{
+    button.hidden=false;
+    button.textContent=t("Нет связи");
+  }
+  setTimeout(remoteNotice,30000);
+}
+$("remote").onclick=async()=>{
+  const revision=await api("/remote/sheet");
+  if(!revision.rev)return;
+  const opened=edit;
+  const v=panel("Сервер");
+  el(v,"pre","#"+revision.rev+" · "+stateLabel(revision.status)+"\n"+revision.body.cells.map(c=>c.name+" = "+c.expr+" "+c.unit).join("\n"));
+  el(v,"button",t("В черновик"),async()=>{
+    if(edit!==opened||!confirm(t("Заменить лист?")))return;
+    await save();
+    if(edit!==opened)return;
+    state.cells=structuredClone(revision.body.cells);
+    derivedFrom=undefined;
+    index=0;
+    render();
+    changed();
+    $("versions").close();
+    await save();
+  });
+};
+remoteNotice();

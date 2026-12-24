@@ -44,6 +44,11 @@ def digest(data):
 
 def check_cells(cells):
     require(isinstance(cells, list) and len(cells) <= 1000)
+    ids = [c["objectId"] for c in cells if isinstance(c, dict) and "objectId" in c]
+    require(
+        all(isinstance(i, str) and 0 < len(i) <= 160 for i in ids)
+        and len(ids) == len(set(ids))
+    )
     for cell in cells:
         require(
             isinstance(cell, dict)
@@ -181,6 +186,23 @@ class Store:
         with self.lock:
             return unpack(self._read()) if self.head.exists() else None
 
+    def unreachable(self):
+        """Dry run only. Retain all historic releases, fail on broken manifests."""
+        with self.lock:
+            live: set[str] = set()
+            manifests = list((self.root / "releases").glob("*.json"))
+            if self.head.exists():
+                manifests.append(self.head)
+            for path in manifests:
+                raw = path.read_bytes()
+                require(path == self.head or path.stem == digest(raw))
+                live.update(a["path"] for a in decode(raw)["attachments"])
+            return sorted(
+                str(p.relative_to(self.root))
+                for p in (self.root / "blobs").glob("*.json")
+                if str(p.relative_to(self.root)) not in live
+            )
+
     def _commit(self, files):
         for name, data in files.items():
             if name != HEAD:
@@ -264,20 +286,13 @@ def parse_archive(data):
 
 def checked_archive(data):
     import subprocess
-    import sys
 
     require(len(data) <= LIMIT + 1024**2)
     try:
-        result = subprocess.run(
-            [sys.executable, "-I", "-S", "-B", str(Path(__file__).resolve())],
-            input=data,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            timeout=6,
-            check=True,
-            close_fds=True,
-        )
-        return decode(result.stdout)
+        from isolated import worker
+
+        result = worker(__file__, data, 6, LIMIT)
+        return decode(result)
     except subprocess.SubprocessError as err:
         raise ValueError("Недопустимый ZIP или превышен лимит") from err
 
@@ -289,6 +304,6 @@ if __name__ == "__main__":
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         from isolated import restrict_linux
 
-        restrict_linux(768)
+        restrict_linux(768, LIMIT)
     snapshot, _ = parse_archive(sys.stdin.buffer.read(LIMIT + 1024**2 + 1))
     sys.stdout.buffer.write(encode(snapshot))

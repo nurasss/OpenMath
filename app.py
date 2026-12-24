@@ -6,6 +6,7 @@ import sqlite3
 import sys
 import uuid
 import webbrowser
+from contextlib import closing
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -54,6 +55,9 @@ def calculate(cells):
         )
     ):
         raise ValueError("Cell limits")
+    from storage import check_cells
+
+    check_cells(cells)
     return engine.calculate(cells) if cells else []
 
 
@@ -62,12 +66,16 @@ def replay(run):
 
     validate_run(run)
     results = calculate(run["cells"])
+    if not engine.releasable(results):
+        return False
+    if run["engineVersion"] == engine.ENGINE_VERSION:
+        return results == run["results"] and run.get("numericPolicy", "1.1") == "1.1"
     import math
 
     def close(a, b):
         if isinstance(a, list):
             return isinstance(b, list) and len(a) == len(b) and all(map(close, a, b))
-        return math.isclose(a, b, rel_tol=0, abs_tol=1e-6)
+        return math.isclose(a, b, rel_tol=0, abs_tol=0)
 
     return (
         bool(results)
@@ -103,14 +111,20 @@ def validate_import(state, progress=None):
         if (
             not precision_ok(run)
             or run["expressionRev"] != i
-            or run["engineVersion"] != engine.ENGINE_VERSION
             or run["tolerance"] != 1e-6
-            or not replay(run)
         ):
             raise ValueError()
+        matches = replay(run)
+        if run["engineVersion"] == "1.0":
+            run["verification"] = "verified" if matches else "quarantined"
+        elif not matches:
+            raise ValueError("Invalid run")
     if progress:
         progress(len(state["runs"]), len(state["runs"]))
     state["version"] = str(uuid.uuid4())
+
+
+remote_client = None
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -155,6 +169,24 @@ class Handler(BaseHTTPRequestHandler):
             return self.problem("CONTENT_TYPE")
         try:
             self.connection.settimeout(15)
+            if self.command == "GET" and self.path in ("/remote/head", "/remote/sheet"):
+                if remote_client is None:
+                    return self.send(dict(enabled=False))
+                try:
+                    status, data = remote_client(
+                        "owner", "/v1/artifacts/sheet/latest", {}, None
+                    )
+                except OSError:
+                    return self.problem("OFFLINE", 503)
+                if status != 200:
+                    return self.send(data, status)
+                if self.path == "/remote/head":
+                    return self.send(
+                        dict(enabled=True, rev=data["rev"], status=data.get("status"))
+                    )
+                if data["rev"]:
+                    calculate(data["body"]["cells"])
+                return self.send(dict(enabled=True, **data))
             if self.path.startswith("/jobs/"):
                 key = self.path.split("/")[-1]
                 with jobs_lock:
@@ -193,7 +225,13 @@ class Handler(BaseHTTPRequestHandler):
                     + "; charset=utf-8",
                 )
             if p == "/state":
-                return self.send(store.load() or initial())
+                current = store.load() or initial()
+                for item in current["runs"]:
+                    if item["engineVersion"] == "1.0" and "verification" not in item:
+                        item["verification"] = (
+                            "verified" if replay(item) else "quarantined"
+                        )
+                return self.send(current)
             if p == "/backup":
                 return self.send(store.export(), mime="application/zip")
             if not p.startswith("/v1/"):
@@ -204,6 +242,15 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < size <= 32000000:
                 return self.problem("LIMIT", 429)
             raw = self.rfile.read(size)
+            if p == "/inspect":
+                sample = checked_archive(raw)
+                return self.send(
+                    dict(
+                        bytes=len(raw),
+                        cells=len(sample["cells"]),
+                        runs=len(sample["runs"]),
+                    )
+                )
             if p == "/restore":
                 self.check_base()
                 key = self.headers.get("X-Job", str(uuid.uuid4()))
@@ -226,29 +273,17 @@ class Handler(BaseHTTPRequestHandler):
                 finally:
                     with jobs_lock:
                         jobs.pop(key, None)
-            body = json.loads(raw)
-            if p == "/links":
-                from contextlib import closing
+            from storage import decode
 
+            body = decode(raw)
+            if p == "/links":
                 import links
 
                 state = self.check_base()
                 with closing(sqlite3.connect(root / "api.sqlite")) as db:
                     db.executescript(service.SCHEMA)
                     log = links.apply(state, db, body)
-                    store.save(state)
-                    with db:
-                        db.execute(
-                            "INSERT INTO cmd_audit(actor,action,trace,outcome,previous,current) VALUES(?,?,?,?,?,?)",
-                            (
-                                "owner",
-                                "link/" + log["action"] + "/" + log["ids"][0],
-                                log["traceId"],
-                                "ok",
-                                (log["previous"] or {}).get("rev"),
-                                (log["source"] or {}).get("rev"),
-                            ),
-                        )
+                    links.commit(db, store, state, log)
                 return self.send(dict(cells=state["cells"], version=state["version"]))
             if p == "/calculate":
                 return self.send(calculate(body["cells"]))
@@ -262,8 +297,22 @@ class Handler(BaseHTTPRequestHandler):
                 results = calculate(state["cells"])
                 run = None
                 if p == "/run":
-                    if not results or any(r["status"] != "ok" for r in results):
-                        return self.problem("INVALID_RUN")
+                    if not engine.releasable(results):
+                        trace = uuid.uuid4().hex
+                        with (
+                            closing(sqlite3.connect(root / "api.sqlite")) as audit,
+                            audit,
+                        ):
+                            audit.execute(
+                                "INSERT INTO cmd_audit(actor,action,trace,outcome) VALUES(?,?,?,?)",
+                                ("owner", "/run", trace, "INVALID_RUN"),
+                            )
+                        return self.send(
+                            dict(
+                                code="INVALID_RUN", traceId=trace, action="check_cells"
+                            ),
+                            422,
+                        )
                     run = dict(
                         runId=str(uuid.uuid4()),
                         expressionRev=len(state["runs"]) + 1,
@@ -274,8 +323,17 @@ class Handler(BaseHTTPRequestHandler):
                         seed=0,
                         tolerance=1e-6,
                         engineVersion=engine.ENGINE_VERSION,
+                        numericPolicy="1.1",
+                        schemaVersion=1,
+                        verification="verified",
                         status="ok",
                     )
+                    if body.get("derivedFrom"):
+                        if not any(
+                            x["runId"] == body["derivedFrom"] for x in state["runs"]
+                        ):
+                            return self.problem("UNKNOWN_RUN")
+                        run["derivedFrom"] = body["derivedFrom"]
                     state["runs"].append(run)
                 store.save(state)
                 return self.send(
@@ -351,6 +409,12 @@ if __name__ == "__main__":
 
         fcntl.flock(lockfile, fcntl.LOCK_EX | fcntl.LOCK_NB)
     store = Store(root / "project")
+
+    import links
+
+    with closing(sqlite3.connect(root / "api.sqlite")) as journal:
+        journal.executescript(service.SCHEMA)
+        links.recover(journal, store)
     httpd = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     url = f"http://127.0.0.1:{httpd.server_port}"
     if args.backup_dir:
@@ -360,6 +424,7 @@ if __name__ == "__main__":
     if args.sync:
         import sync
 
+        remote_client = sync.transport(args.sync)
         sync.schedule(root, args.sync)
     print(url, flush=True)
     if args.open:

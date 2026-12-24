@@ -140,7 +140,10 @@ class Release(unittest.TestCase):
         self.assertEqual(area["expr"], "6000 mm²")
         b.update(operationId="next", eventId="next")
         b["source"]["rev"] = 3
-        b["payload"].update(objectId="other", surfaceAreaMm2=10)
+        self.assertEqual(
+            service.dispatch(self.db, "POST", "/v1/transfers", {}, b)[0], 422
+        )
+        b["payload"].update(objectId="other", surfaceAreaMm2=10, bodyVersion=3)
         service.dispatch(self.db, "POST", "/v1/transfers", {}, b)
         with self.assertRaises(ValueError):
             links.apply(

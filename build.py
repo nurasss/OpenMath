@@ -6,7 +6,7 @@ import platform
 import subprocess
 import sys
 from datetime import datetime, timezone
-from hashlib import sha256
+from hashlib import sha1, sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile, ZipInfo
@@ -18,6 +18,7 @@ ZIP, SPDX, INFO = "OpenMath.zip", "OpenMath.spdx.json", "provenance.json"
 SUM = "SHA256SUMS"
 PATTERNS = (
     "*.py",
+    "tools/*.py",
     "*.md",
     "*.cjs",
     "web/*.js",
@@ -27,6 +28,7 @@ PATTERNS = (
     "qa/*.ocad",
     "qa/*.dxf",
     "qa/S02.zip",
+    "qa/legacy-bad.zip",
     "qa/*.csv",
 )
 FIXTURES = """
@@ -53,7 +55,7 @@ def checksum(path):
     return sha256(path.read_bytes()).hexdigest()
 
 
-def build(tmp, key, quality=False):
+def build(tmp, key, quality=False, compare=False):
     stage = tmp / "src"
     sources = {}
     for pattern in PATTERNS:
@@ -91,7 +93,25 @@ def build(tmp, key, quality=False):
     with ZipFile(tmp / ZIP) as archive:
         if archive.testzip():
             raise ValueError(ZIP)
-    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
+
+    try:
+        commit = git("rev-parse", "HEAD")
+        dirty = bool(git("status", "--porcelain", "--", ".", ":(exclude)" + tmp.name))
+        now = git("show", "-s", "--format=%ct", "HEAD")
+        now = datetime.fromtimestamp(int(now), timezone.utc).strftime(
+            "%Y-%m-%dT%H:%M:%SZ"
+        )
+    except (FileNotFoundError, subprocess.CalledProcessError):
+        commit, dirty, now = (
+            "unknown",
+            True,
+            datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        )
+    if key and dirty:
+        raise ValueError("Signing requires clean checkout")
     version = checksum(tmp / ZIP)
     packages = []
     links = []
@@ -125,6 +145,44 @@ def build(tmp, key, quality=False):
                 relatedSpdxElement="SPDXRef-" + b,
             )
         )
+    records = []
+    fingerprints = []
+    for index, (filename, hash256) in enumerate(sorted(sources.items())):
+        fingerprint = sha1(
+            (stage / filename).read_bytes(), usedforsecurity=False
+        ).hexdigest()
+        fingerprints.append(fingerprint)
+        file_id = f"SPDXRef-File-{index}"
+        records.append(
+            dict(
+                fileName="./" + filename,
+                SPDXID=file_id,
+                checksums=[
+                    dict(algorithm="SHA1", checksumValue=fingerprint),
+                    dict(algorithm="SHA256", checksumValue=hash256),
+                ],
+                licenseConcluded="NOASSERTION",
+                licenseInfoInFiles=["NOASSERTION"],
+                copyrightText="NOASSERTION",
+            )
+        )
+        links.append(
+            dict(
+                spdxElementId="SPDXRef-Source",
+                relationshipType="CONTAINS",
+                relatedSpdxElement=file_id,
+            )
+        )
+    packages[0].update(
+        filesAnalyzed=True,
+        licenseInfoFromFiles=["NOASSERTION"],
+        versionInfo="1.1.0-rc1",
+        packageVerificationCode=dict(
+            packageVerificationCodeValue=sha1(
+                "".join(sorted(fingerprints)).encode(), usedforsecurity=False
+            ).hexdigest()
+        ),
+    )
     dump(
         tmp / SPDX,
         dict(
@@ -135,6 +193,7 @@ def build(tmp, key, quality=False):
             documentNamespace="https://example.invalid/openmath/" + version + "/" + now,
             creationInfo=dict(created=now, creators=["Tool: OpenMath-build"]),
             packages=packages,
+            files=records,
             relationships=links,
         ),
     )
@@ -143,6 +202,10 @@ def build(tmp, key, quality=False):
         tmp / INFO,
         dict(
             created=now,
+            gitSHA=commit,
+            dirty=dirty,
+            productVersion="1.1.0-rc1",
+            node=subprocess.check_output(["node", "-v"], text=True).strip(),
             packages={n: checksum(tmp / n) for n in targets},
             sourceSHA256=version,
             files=sources,
@@ -150,7 +213,7 @@ def build(tmp, key, quality=False):
             machine=platform.machine(),
             python=platform.python_version(),
             passed=checks,
-            signed=bool(key),
+            signed=bool(key) or (compare and (ROOT / (SUM + ".sig")).is_file()),
         ),
     )
     outputs = [ZIP, SPDX, INFO, *targets]
@@ -158,6 +221,11 @@ def build(tmp, key, quality=False):
         "".join(f"{checksum(tmp / n)}  {n}\n" for n in outputs).encode()
     )
     outputs.append(SUM)
+    if compare:
+        for name in outputs:
+            if checksum(tmp / name) != checksum(ROOT / name):
+                raise ValueError("Rebuild mismatch: " + name)
+        return
     if key:
         subprocess.run(
             [
@@ -173,6 +241,7 @@ def build(tmp, key, quality=False):
             check=True,
         )
         outputs.append(SUM + ".sig")
+    (ROOT / (SUM + ".sig")).unlink(missing_ok=True)
     for name in outputs:
         (tmp / name).replace(ROOT / name)
 
@@ -181,6 +250,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--quality", action="store_true")
     parser.add_argument("--sign-key", type=Path)
+    parser.add_argument("--compare", action="store_true")
     args = parser.parse_args()
     with TemporaryDirectory(dir=ROOT) as folder:
-        build(Path(folder), args.sign_key, args.quality)
+        build(Path(folder), args.sign_key, args.quality, args.compare)

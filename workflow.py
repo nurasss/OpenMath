@@ -1,5 +1,6 @@
 """Revision history, dependency preview and outbox dispatcher."""
 
+import hashlib
 import json
 import time
 from graphlib import CycleError, TopologicalSorter
@@ -135,7 +136,11 @@ def decide(q, doc, rev, action, b, actor):
         _, allowed, target = TRANSITIONS[action]
         require(state in allowed, 409, "INVALID_TRANSITION")
         if action in ("approve", "publish"):
-            require(not any(r["error"] for r in index(body).values()))
+            require(
+                engine.releasable(engine.calculate(body.get("cells", []))),
+                422,
+                "INVALID_RUN",
+            )
         state = target
     if action == "adopt":
         require(state == "draft", 409, "NOT_DRAFT")
@@ -223,7 +228,7 @@ def read(q, path, ref, roles, actor):
     )
 
 
-def deliver(db, transport, now=None):
+def deliver(db, transport, now=None, verify=None):
     """Deliver the oldest outstanding command. Receiver must deduplicate retries."""
     now = time.time() if now is None else now
     row = db.execute("""SELECT o.k,request,fingerprint,attempts,status_d,due FROM cmd_outbox o
@@ -238,6 +243,39 @@ def deliver(db, transport, now=None):
         return
     actor, op = json.loads(key)
     path, match, body = json.loads(request)
+    invalid = hashlib.sha256(request.encode()).hexdigest() != fp
+    if path.endswith(("/approve", "/publish")):
+        parts = path.split("/")
+        original = snapshot(db.execute, parts[3], int(parts[4]))
+        invalid = invalid or not engine.releasable(
+            engine.calculate(original.get("cells", []))
+        )
+    if path == "/v1/transfers" or path.endswith("/accept"):
+        if path.endswith("/accept"):
+            event = db.execute(
+                "SELECT packet FROM cmd_events WHERE id=?", (path.split("/")[-2],)
+            ).fetchone()
+            packet = json.loads(event[0]) if event else {}
+        else:
+            packet = body
+            # prepare() expands the request after the idempotency fingerprint.
+            receipt = db.execute(
+                "SELECT response FROM cmd_ops WHERE k=?", (key,)
+            ).fetchone()
+            if receipt and json.loads(receipt[0]).get("packet") == body and fp:
+                invalid = False
+        if packet.get("source", {}).get("app") == "OpenMath" or not packet:
+            try:
+                invalid = invalid or not verify or not verify(packet)
+            except (ValueError, KeyError, TypeError, IndexError):
+                invalid = True
+    if invalid:
+        with db:
+            db.execute(
+                "INSERT OR REPLACE INTO delivery VALUES(?,?,?,?,?)",
+                (key, "invalid", attempts or 0, 0, encode({"code": "SOURCE_RECHECK"})),
+            )
+        return "invalid"
     if (
         path.startswith("/v1/artifacts/")
         and not db.execute(

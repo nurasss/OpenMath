@@ -105,3 +105,40 @@ def apply(state, db, command):
     state.setdefault("linkEvents", []).append(log)
     state["version"] = uuid.uuid4().hex
     return log
+
+
+def recover(db, store):
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS link_pending(version TEXT PRIMARY KEY, event TEXT)"
+    )
+    with db:
+        for version, event in db.execute(
+            "SELECT version,event FROM link_pending"
+        ).fetchall():
+            if (store.load() or {}).get("version") == version:
+                db.execute(
+                    "INSERT INTO cmd_audit(actor,action,trace,outcome,previous,current) VALUES(?,?,?,?,?,?)",
+                    json.loads(event),
+                )
+            db.execute("DELETE FROM link_pending WHERE version=?", (version,))
+
+
+def commit(db, store, state, log):
+    recover(db, store)
+    record = (
+        "owner",
+        "link/" + log["action"] + "/" + log["ids"][0],
+        log["traceId"],
+        "ok",
+        (log["previous"] or {}).get("rev"),
+        (log["source"] or {}).get("rev"),
+    )
+    with db:
+        db.execute(
+            "INSERT INTO link_pending VALUES(?,?)",
+            (state["version"], json.dumps(record)),
+        )
+    try:
+        store.save(state)
+    finally:
+        recover(db, store)

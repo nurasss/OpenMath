@@ -62,7 +62,7 @@ root(x^2-4;0;3;1e-6;100)</pre>
         ><label>Пропуск <input id="gap" value="NA" /></label>
       </div>
       <canvas id="plot" width="1120" height="360" aria-label="X Y"></canvas>
-      <div id="axes"></div>
+      <div id="axes"></div><details><summary>Точки</summary><div id="points"></div></details>
     </section>
     <aside>
       <h3>Свойства</h3>
@@ -75,7 +75,7 @@ root(x^2-4;0;3;1e-6;100)</pre>
       <h3>Зависимости</h3>
       <div id="graph"></div>
       <h3>Согласование</h3>
-      <button id="review">Ревизии</button> <button id="outbox">Очередь</button>
+      <button id="remote" hidden>Сервер</button><button id="review">Ревизии</button> <button id="outbox">Очередь</button>
       <button id="audit">Журнал</button>
       <h3>Проект</h3>
       <label
@@ -103,7 +103,7 @@ root(x^2-4;0;3;1e-6;100)</pre>
     <div class="tools" id="actions">
       <button id="repeat">Проверить</button><button id="copy">В черновик</button
       ><button id="json">JSON</button><button id="svg">SVG</button
-      ><button id="pdf">PDF</button><button id="offer">→ OpenSolid</button
+      ><button id="pdf">PDF</button><label>Допуск детали, мм<input type="number" value="0.01" min="0" step="any" id="physical"></label><button id="offer">→ OpenSolid</button
       ><button id="electric">OpenElectric</button><button id="bi">OpenBI</button
       ><button id="sheet">OpenPDF</button>
     </div>

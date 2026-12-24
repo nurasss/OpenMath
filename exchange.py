@@ -4,6 +4,7 @@ UNITS = {
     "мм": "mm",
     "мм²": "mm²",
     "м": "m",
+    "см": "cm",
     "с": "s",
     "Вт": "W",
     "А": "A",
@@ -35,7 +36,7 @@ def prepare(state, packet, replay):
     kind = packet["kind"]
     data = dict(runId=run["runId"], index=i, unit=unit)
     if kind == "ParameterSet":
-        if unit != "mm":
+        if unit not in ("mm", "cm", "m"):
             raise ValueError("unit")
         version = packet["schemaVersion"]
         if not ((type(version) is int and version == 1) or version in ("1.0", "1.1")):
@@ -45,7 +46,9 @@ def prepare(state, packet, replay):
             objectId="length",
             parameter="length",
             value=value,
-            tolerance=run["tolerance"],
+            tolerance=payload.get(
+                "tolerance", 0.000001 / {"m": 1000, "cm": 10, "mm": 1}[unit]
+            ),
         )
     elif kind == "DesignValues":
         obj = {"V": "voltage", "A": "current", "W": "power"}[unit]
@@ -73,13 +76,26 @@ def prepare(state, packet, replay):
     elif kind == "ResultSeries":
         values = []
         for item in state["runs"][:rev]:
+            if not replay(item):
+                raise ValueError("invalid history")
             pos = next(
-                (j for j, c in enumerate(item["cells"]) if c["name"] == cell["name"]),
+                (
+                    j
+                    for j, c in enumerate(item["cells"])
+                    if c.get("objectId", c["name"])
+                    == cell.get("objectId", cell["name"])
+                ),
                 None,
             )
             r = item["results"][pos] if pos is not None else {}
             values.append(r.get("value") if r.get("unit") == result["unit"] else None)
-        data.update(method=cell["expr"], error=run["tolerance"], series=values)
+        data.update(
+            method=cell["expr"],
+            error=result.get("residual"),
+            tolerance=result.get("tolerance", run["tolerance"]),
+            series=values,
+            cellId=cell.get("objectId", cell["name"]),
+        )
     else:
         raise ValueError("kind")
     if any(k not in data or data[k] != v for k, v in payload.items()):

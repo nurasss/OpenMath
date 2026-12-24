@@ -12,8 +12,8 @@ from test_service import ROUTES, packet
 
 
 def main():
-    folder = Path("qa")
-    folder.mkdir(exist_ok=True)
+    folder = Path("evidence/generated")
+    folder.mkdir(exist_ok=True, parents=True)
     state = app.initial()
     for i, length in enumerate(["12 см", "0,15 м"], 1):
         cells = [dict(c) for c in state["cells"]]
@@ -82,6 +82,7 @@ def main():
         results = app.calculate(cells)
         times.append((perf_counter() - start) * 1000)
         assert results[-1]["value"] == 1000
+    (folder / "times.json").write_text(json.dumps(times))
     print(
         platform.platform(),
         platform.python_version(),

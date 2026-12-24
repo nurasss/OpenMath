@@ -6,9 +6,10 @@ import math
 import re
 import unicodedata
 from collections import Counter
+from fractions import Fraction
 from typing import NamedTuple
 
-ENGINE_VERSION = "1.0"
+ENGINE_VERSION = "1.1.0"
 ZERO = (0, 0, 0, 0)
 
 
@@ -65,22 +66,83 @@ def transpose(a):
     return [list(row) for row in zip(*a, strict=True)]
 
 
-def solve(a, b, info):
-    cols = transpose(a)
-    n = len(cols)
-    check(isinstance(b, list) and len(a) == n == len(b) and isinstance(b[0], float))
-    rows = [row + [v] for row, v in zip(a, b)]
-    for i in range(n):
-        j = max(range(i, n), key=lambda k: abs(rows[k][i]))
-        rows[i], rows[j] = rows[j], rows[i]
-        p = rows[i][i]
-        check(p, "Вырожденная матрица")
-        rows[i] = [finite(v / p) for v in rows[i]]
-        for j in range(n):
-            if i != j:
-                rows[j] = [finite(x - rows[j][i] * y) for x, y in zip(rows[j], rows[i])]
-    x = [row[-1] for row in rows]
-    info["residual"] = finite(max(abs(dot(row, x) - v) for row, v in zip(a, b)))
+def solve(a, b, info, absolute=None):
+    # Exact elimination on the binary64 inputs. Only round the returned x.
+    n = len(a)
+    check(
+        1 <= n <= 32
+        and isinstance(b, list)
+        and len(b) == n
+        and all(isinstance(row, list) and len(row) == n for row in a),
+        "Неверная матрица",
+    )
+    check(
+        all(
+            type(v) in (float, int) and math.isfinite(v) for row in [*a, b] for v in row
+        )
+    )
+    if absolute is not None:
+        check(absolute >= 0)
+    matrix = [[Fraction(float(x)) for x in row] for row in a]
+    rhs = [Fraction(float(x)) for x in b]
+    rows = [
+        row + [rhs[i]] + [Fraction(i == j) for j in range(n)]
+        for i, row in enumerate(matrix)
+    ]
+    rank = 0
+    for col in range(n):
+        pivot = max(range(rank, n), key=lambda j: abs(rows[j][col]))
+        if not rows[pivot][col]:
+            continue
+        rows[rank], rows[pivot] = rows[pivot], rows[rank]
+        scale = rows[rank][col]
+        basis = rows[rank] = [v / scale for v in rows[rank]]
+        for j, row in enumerate(rows):
+            factor = row[col]
+            if j != rank and factor:
+                rows[j] = [x - factor * y for x, y in zip(row, basis, strict=True)]
+        rank += 1
+    info.update(
+        method="Gauss-Jordan exact binary64 inputs",
+        rank=rank,
+        norm="inf",
+        policy="1.1",
+        engineVersion=ENGINE_VERSION,
+        rcondMin=1e-12,
+        etaMax=1e-12,
+        absoluteTolerance=absolute,
+    )
+    if rank < n:
+        info.update(
+            rcond=0.0,
+            code="INCONSISTENT" if any(r[n] for r in rows[rank:]) else "NON_UNIQUE",
+        )
+        raise ValueError(
+            "Вырожденная матрица. Система несовместима"
+            if info["code"] == "INCONSISTENT"
+            else "Вырожденная матрица. Бесконечно много решений"
+        )
+    norm = max(sum(map(abs, row)) for row in matrix)
+    inv = max(sum(map(abs, row[n + 1 :])) for row in rows)
+    rc = Fraction(1) / (norm * inv)
+    info.update(rcond=float(rc))
+    if rc <= Fraction(1, 10**12):
+        info["code"] = "ILL_CONDITIONED"
+        raise ValueError("Плохая обусловленность. Проверьте коэффициенты")
+    x = [finite(float(row[n])) for row in rows]
+    rounded = list(map(Fraction, x))
+    check(all(v or not row[n] for v, row in zip(x, rows)), "Потеря точности")
+    residual = max(
+        abs(sum(u * v for u, v in zip(row, rounded)) - target)
+        for row, target in zip(matrix, rhs)
+    )
+    denominator = norm * max(map(abs, rounded)) + max(map(abs, rhs))
+    eta = residual / denominator if denominator else Fraction(0)
+    info.update(residual=finite(float(residual)), eta=float(eta))
+    check(
+        eta <= Fraction(1, 10**12) and (absolute is None or residual <= absolute),
+        "Превышен допуск",
+    )
     return x
 
 
@@ -165,7 +227,13 @@ def run(node, env, info, budget, x=None):
             lo, hi, tol, limit = [scalar(ev(arg)) for arg in node.args[1:]]
             check(lo < hi and tol > 0 and limit.is_integer() and 1 <= limit <= 1024)
             left, right = fun(lo), fun(hi)
-            info.update(iterations=0, tolerance=tol)
+            info.update(
+                iterations=0,
+                tolerance=tol,
+                interval=[lo, hi],
+                method="bisection",
+                limit=int(limit),
+            )
             if left == 0 or right == 0:
                 info["residual"] = 0.0
                 return Q(lo if left == 0 else hi)
@@ -182,8 +250,10 @@ def run(node, env, info, budget, x=None):
                     hi = mid
             raise ValueError("Исчерпан лимит итераций")
         args = list(map(ev, node.args))
-        if f == "solve" and len(args) == 2:
-            return solve(args[0], args[1], info)
+        if f == "solve" and len(args) in (2, 3):
+            return solve(
+                args[0], args[1], info, scalar(args[2]) if len(args) == 3 else None
+            )
         check(len(args) == 1)
         a = args[0]
         if f == "transpose":
@@ -373,6 +443,11 @@ def calculate(cells):
             try:
                 for name in r["deps"]:
                     dep = results[index[name]]
+                    if dep["error"]:
+                        r.update(
+                            code="DEPENDENCY",
+                            path=[names[i], *dep.get("path", [name])][:64],
+                        )
                     check(not dep["error"], f"{name} → {dep['error']}"[:512])
                     r["inputs"][name] = dict(value=dep["value"], unit=dep["unit"])
                 q = run(trees[i], env, r, [50000])
@@ -387,4 +462,8 @@ def calculate(cells):
                 r["error"] = str(e)
             except (ArithmeticError, AttributeError, TypeError, RecursionError):
                 r["error"] = "Ошибка аргумента или переполнение"
+    for name, r in zip(names, results):
+        if r["status"] == "error":
+            r.setdefault("code", "INVALID_EXPRESSION")
+            r.setdefault("path", [name])
     return results

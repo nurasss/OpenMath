@@ -26,7 +26,7 @@ RSA владельца. Проверьте доверенным открытым
 Готовые файлы заменяются после успешных проверок. В SHA256SUMS входят
 исходники, SPDX, сведения о сборке, .deb и два переносимых архива.
 
-Пакет Ubuntu устанавливается через apt install ./openmath_1.0~rc1_all.deb
+Пакет Ubuntu устанавливается через apt install ./openmath_1.1.0~rc1_all.deb
 из папки со сборкой. Запуск через openmath --open. Удаление пакета через
 apt remove openmath сохраняет данные пользователя. Для Windows x64 и macOS
 Apple Silicon создаются переносимые архивы с OpenMath.cmd и OpenMath.command.

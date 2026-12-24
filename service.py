@@ -92,7 +92,11 @@ def profile(kind, p):
     if kind == "ResultSeries":
         label(p["method"])
         require(
-            number(p["error"]) >= 0
+            (
+                number(p["error"]) >= 0
+                if p.get("error") is not None
+                else number(p["tolerance"]) > 0
+            )
             and p["unit"] in ("mm", "mm²", "m", "s", "V", "A", "W", "1")
         )
         require(isinstance(p["series"], list) and len(p["series"]) <= 100000)
@@ -137,7 +141,7 @@ def transfer(q, b, decision):
         require(
             "bodyVersion" in p
             and type(p["bodyVersion"]) in (str, int)
-            and str(p["bodyVersion"]).strip()
+            and str(p["bodyVersion"]) == str(src["rev"])
         )
         values = dict(
             material=p["materialCode"],
@@ -333,6 +337,14 @@ def dispatch(
                 if not decision and prepare is not None:
                     b = json.loads(encode(b))
                     prepare(b)
+                if decision and decision[2] == "accept" and prepare is not None:
+                    original = q(
+                        "SELECT packet FROM cmd_events WHERE id=?", (decision[1],)
+                    ).fetchone()
+                    require(original, 404, "NOT_FOUND")
+                    checked = json.loads(original[0])
+                    prepare(checked)
+                    require(encode(checked) == original[0], 422, "SOURCE_CHANGED")
                 status, result = transfer(q, b, decision)
                 if prepare is not None and not decision:
                     result["packet"] = b
@@ -363,7 +375,23 @@ def dispatch(
                 e.args if isinstance(e, Problem) else (422, "INVALID_PROFILE")
             )
             if status == 422 and path == "/v1/transfers":
-                q("INSERT INTO cmd_unknown VALUES(?,?)", (trace, json.dumps(body)))
+                q(
+                    "INSERT INTO cmd_unknown VALUES(?,?)",
+                    (
+                        trace,
+                        encode(
+                            dict(
+                                code=outcome,
+                                sha256=hashlib.sha256(
+                                    json.dumps(body, sort_keys=True).encode()
+                                ).hexdigest(),
+                            )
+                        ),
+                    ),
+                )
+                q(
+                    "DELETE FROM cmd_unknown WHERE rowid NOT IN (SELECT rowid FROM cmd_unknown ORDER BY rowid DESC LIMIT 100)"
+                )
             action = {
                 403: "request_access",
                 412: "compare",
