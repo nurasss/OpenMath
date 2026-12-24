@@ -1,0 +1,41 @@
+﻿ID;Результат;Среда;Исполнитель;Доказательство
+MTH-S01;Пройдено локально;Fedora 45 x86_64, Python 3.15.3;Codex;smoke.cjs, qa/S02.zip, browser.md
+MTH-S02;Пройдено локально;Fedora 45 x86_64, Python 3.15.3;Codex;smoke.cjs, qa/S02.zip, browser.md
+MTH-N01;Пройдено локально;Fedora 45 x86_64, Python 3.15.3;Codex;smoke.cjs, qa/S02.zip, browser.md
+MTH-S03;Проверено с API OpenSolid 1.1.0;Контейнер Linux x86_64, Python 3.12, OCCT 8;Codex;solid_api_check.py, opencad.cjs, test_e05.py, qa/E05.json, QA.md
+MTH-F08;Проверено с API OpenSolid 1.1.0;Контейнер Linux x86_64, Python 3.12, OCCT 8;Codex;solid_api_check.py, opencad.cjs, test_e05.py, qa/E05.json, QA.md
+MTH-F01;Пройдено локально;Fedora 45 x86_64, Python 3.15.3;Codex;test_engine.py
+MTH-F02;Пройдено локально;Fedora 45 x86_64, Python 3.15.3;Codex;test_engine.py
+MTH-F03;Пройдено локально;Fedora 45 x86_64, Python 3.15.3;Codex;test_engine.py
+MTH-F04;Пройдено локально;Fedora 45 x86_64, Python 3.15.3;Codex;test_engine.py
+MTH-F05;Пройдено локально;Fedora 45 x86_64, Python 3.15.3;Codex;test_engine.py
+MTH-F06;Пройдено локально;Fedora 45 x86_64, Python 3.15.3;Codex;test_formats.py, qa/series.csv, smoke.cjs
+MTH-F07;Два Linux-окружения;Fedora 45 / Ubuntu 24.04 в Podman;Codex;controls.py, test_exchange.py
+X26;Проверено с API OpenSolid 1.1.0;Контейнер Linux x86_64, Python 3.12, OCCT 8;Codex;solid_api_check.py, opencad.cjs, test_e05.py, qa/E05.json, QA.md
+X27;Проверено с API OpenSolid 1.1.0;Контейнер Linux x86_64, Python 3.12, OCCT 8;Codex;solid_api_check.py, opencad.cjs, test_e05.py, qa/E05.json, QA.md
+X29;Заменитель;Fedora 45 x86_64, Python 3.15.3;Codex;test_service.py, service.md
+X30;Заменитель;Fedora 45 x86_64, Python 3.15.3;Codex;test_service.py, service.md
+E05;Частично, OpenSolid 1.1.0 и модули OpenCad 0.7.4, заменитель OpenLaser v1;Контейнер Linux x86_64, Python 3.12, OCCT 8;Codex;solid_api_check.py, opencad.cjs, test_e05.py, qa/E05.json, QA.md
+X28;Код получателя + контрольные проверки;Fedora 45 x86_64, Python 3.15.3;Codex;x28.cjs, test_service.py, qa/DesignValues.json
+API-02;Локальные проверки;Fedora 45 x86_64, Python 3.15.3;Codex;test_service.py, test_team.py
+API-03;Локальные проверки;Fedora 45 x86_64, Python 3.15.3;Codex;test_service.py, test_team.py
+PKG-02;Локальные проверки;Fedora 45 x86_64, Python 3.15.3;Codex;test_service.py, test_team.py
+CORE-01;Локальные проверки;Fedora 45 x86_64, Python 3.15.3;Codex;test_storage.py, storage.md
+PKG-01;Локальные проверки;Fedora 45 x86_64, Python 3.15.3;Codex;test_storage.py, storage.md
+OPS-11;Локальные проверки;Fedora 45 x86_64, Python 3.15.3;Codex;test_storage.py, storage.md
+REV-01;Локальные проверки;Fedora 45 x86_64, Python 3.15.3;Codex;test_workflow.py, smoke.cjs
+REV-03;Частично;Fedora 45 x86_64, Python 3.15.3;Codex;test_team.py, test_workflow.py, team.md, test_release.py
+SYNC-11;Частично;Fedora 45 x86_64, Python 3.15.3;Codex;test_team.py, test_workflow.py, team.md
+SYNC-12;Частично;Fedora 45 x86_64, Python 3.15.3;Codex;test_team.py, test_workflow.py, team.md
+SYNC-13;Частично;Fedora 45 x86_64, Python 3.15.3;Codex;test_team.py, test_workflow.py, team.md, test_release.py
+UI-04;Частично;Fedora 45 x86_64, Python 3.15.3;Codex;browser.md
+QA-11;Частично;Fedora 45 x86_64, Python 3.15.3;Codex;browser.md
+SEC-03;Частично;Fedora 45 x86_64, Python 3.15.3;Codex;test_team.py, engine.md, team.md, test_release.py
+SEC-04;Частично;Fedora 45 x86_64, Python 3.15.3;Codex;test_team.py, engine.md, team.md
+PERF-01;Вне базового стенда;Fedora 45 x86_64, Python 3.15.3;Codex;perf.md, controls.py, smoke.cjs
+PERF-02;Вне базового стенда;Fedora 45 x86_64, Python 3.15.3;Codex;perf.md, controls.py, smoke.cjs
+PERF-03;Вне базового стенда;Fedora 45 x86_64, Python 3.15.3;Codex;perf.md, controls.py, smoke.cjs
+OPS-12;Малая копия;Fedora 45 x86_64, Python 3.15.3;Codex;test_ops.py, ops.md, test_release.py
+QA-12;Частично;Fedora 45 x86_64, Python 3.15.3;Codex;test_formats.py, formats.md
+CI-01;Локальная сборка и типы без подписи;Fedora 45 x86_64, Python 3.15.3;Codex;build.md, build.py
+REL-11;Заблокировано;Fedora 45 x86_64, Python 3.15.3;Codex;QA.md

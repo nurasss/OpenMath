@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "operationId": "ResultSeries",
+  "eventId": "ResultSeries",
+  "projectId": "local",
+  "source": {
+    "app": "OpenMath",
+    "artifactId": "source",
+    "rev": 2
+  },
+  "target": "OpenBI",
+  "kind": "ResultSeries",
+  "occurredAt": "2026-12-24T00:00:00Z",
+  "payload": {
+    "method": "product",
+    "error": 0,
+    "series": [
+      0,
+      null,
+      6000
+    ],
+    "unit": "mm²"
+  }
+}

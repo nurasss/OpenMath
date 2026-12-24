@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "operationId": "CalcSheet",
+  "eventId": "CalcSheet",
+  "projectId": "local",
+  "source": {
+    "app": "OpenMath",
+    "artifactId": "source",
+    "rev": 2
+  },
+  "target": "OpenPDF",
+  "kind": "CalcSheet",
+  "occurredAt": "2026-12-24T00:00:00Z",
+  "payload": {
+    "formula": "L*W",
+    "assumptions": "rectangle",
+    "result": 6000,
+    "unit": "mm²",
+    "runId": "r1"
+  }
+}

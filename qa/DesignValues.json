@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "operationId": "DesignValues",
+  "eventId": "DesignValues",
+  "projectId": "local",
+  "source": {
+    "app": "OpenMath",
+    "artifactId": "sheet",
+    "rev": 2
+  },
+  "target": "OpenElectric",
+  "kind": "DesignValues",
+  "occurredAt": "2026-12-24T00:00:00Z",
+  "payload": {
+    "runId": "power2",
+    "index": 0,
+    "unit": "W",
+    "objectId": "power",
+    "value": 120.0,
+    "values": [
+      {
+        "id": "P",
+        "name": "P",
+        "value": 120.0,
+        "unit": "W",
+        "dimension": "power"
+      }
+    ]
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "schemaVersion": "1.0",
+  "operationId": "ParameterSet",
+  "eventId": "ParameterSet",
+  "projectId": "local",
+  "source": {
+    "app": "OpenMath",
+    "artifactId": "sheet",
+    "rev": 2
+  },
+  "target": "OpenSolid",
+  "kind": "ParameterSet",
+  "occurredAt": "2026-12-24T00:00:00Z",
+  "payload": {
+    "objectId": "length",
+    "value": 150,
+    "unit": "mm",
+    "tolerance": 1e-06,
+    "runId": "r2",
+    "parameter": "length",
+    "index": 0
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "schemaVersion": "1.0",
+  "operationId": "BodyMetrics",
+  "eventId": "BodyMetrics",
+  "projectId": "local",
+  "source": {
+    "app": "OpenSolid",
+    "artifactId": "source",
+    "rev": 2
+  },
+  "target": "OpenMath",
+  "kind": "BodyMetrics",
+  "occurredAt": "2026-12-24T00:00:00Z",
+  "payload": {
+    "surfaceAreaMm2": 6000,
+    "volumeMm3": 60000,
+    "materialCode": "steel",
+    "bodyVersion": 2,
+    "objectId": "body",
+    "pinnedSource": true
+  }
+}

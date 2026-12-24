@@ -1,0 +1,460 @@
+{
+  "parameter": {
+    "transferId": "trf-9cd8f577e9",
+    "projectId": "local",
+    "schemaVersion": "1.0",
+    "eventId": "first",
+    "operationId": "first",
+    "source": {
+      "app": "OpenMath",
+      "artifactId": "sheet",
+      "rev": 1
+    },
+    "target": "OpenSolid",
+    "kind": "ParameterSet",
+    "routeId": "X26",
+    "occurredAt": "2026-12-24T00:00:00Z",
+    "payload": {
+      "runId": "r1",
+      "index": 0,
+      "unit": "mm",
+      "objectId": "length",
+      "parameter": "length",
+      "value": 120.0,
+      "tolerance": 1e-06,
+      "proposedValueMm": 120.0,
+      "targetUnit": "mm",
+      "semantics": "request"
+    },
+    "status": "proposed",
+    "resultRef": null,
+    "decisionReason": null,
+    "isStale": false,
+    "testStub": true,
+    "replayed": false
+  },
+  "metrics": {
+    "transferId": "trf-f929ecc82e",
+    "projectId": "local",
+    "schemaVersion": "1.0",
+    "eventId": "BodyMetrics",
+    "operationId": "BodyMetrics",
+    "source": {
+      "app": "OpenSolid",
+      "artifactId": "part_plate_01",
+      "rev": 2
+    },
+    "target": "OpenMath",
+    "kind": "BodyMetrics",
+    "routeId": "X27",
+    "occurredAt": "2026-12-24T00:00:00Z",
+    "payload": {
+      "surfaceAreaMm2": 15800.0,
+      "volumeMm3": 58000.0,
+      "materialCode": "STEEL_S235",
+      "bodyVersion": 2,
+      "objectId": "part_plate_01",
+      "pinnedSource": true,
+      "semantics": "release"
+    },
+    "status": "proposed",
+    "resultRef": null,
+    "decisionReason": null,
+    "isStale": false,
+    "testStub": true,
+    "replayed": false
+  },
+  "refusalId": "trf-00471482bf",
+  "confirmed": {
+    "artifactId": "part_plate_01",
+    "rev": 2,
+    "geometryHash": "f3a083badcaf74045cffefc687a045f5",
+    "confirmedFaceRef": "f_base:face:top",
+    "loops": {
+      "faceRef": {
+        "featureId": "f_base",
+        "localKey": "top",
+        "entityType": "face",
+        "canonical": "f_base:face:top"
+      },
+      "isPlanar": true,
+      "loopCount": 3,
+      "rawWireCount": 3,
+      "outerLoop": [
+        {
+          "x": -60.0,
+          "y": -25.0
+        },
+        {
+          "x": 60.0,
+          "y": -25.0
+        },
+        {
+          "x": 60.0,
+          "y": 25.0
+        },
+        {
+          "x": -60.0,
+          "y": 25.0
+        }
+      ],
+      "innerLoops": [
+        [
+          {
+            "x": -30.0,
+            "y": 5.0
+          },
+          {
+            "x": -30.0,
+            "y": -5.0
+          },
+          {
+            "x": -40.0,
+            "y": -5.0
+          },
+          {
+            "x": -40.0,
+            "y": 5.0
+          }
+        ],
+        [
+          {
+            "x": 20.0,
+            "y": 5.0
+          },
+          {
+            "x": 20.0,
+            "y": -5.0
+          },
+          {
+            "x": 10.0,
+            "y": -5.0
+          },
+          {
+            "x": 10.0,
+            "y": 5.0
+          }
+        ]
+      ],
+      "outerAreaMm2": 6000.0,
+      "faceAreaMm2": 5800.0,
+      "thicknessMm": 10.0,
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "centroid": [
+        60.3448,
+        25.0,
+        10.0
+      ],
+      "units": "mm"
+    }
+  },
+  "issued": {
+    "transferId": "trf-ef953f3631",
+    "projectId": "local",
+    "schemaVersion": "1.0",
+    "eventId": "laser-rev2",
+    "operationId": "laser-rev2",
+    "source": {
+      "app": "OpenSolid",
+      "artifactId": "part_plate_01",
+      "rev": 2
+    },
+    "target": "OpenLaser",
+    "kind": "FaceLoops",
+    "routeId": "X32",
+    "occurredAt": "2026-12-24T00:00:00Z",
+    "payload": {
+      "faceRef": {
+        "featureId": "f_base",
+        "localKey": "top",
+        "entityType": "face",
+        "canonical": "f_base:face:top"
+      },
+      "isPlanar": true,
+      "loopCount": 3,
+      "rawWireCount": 3,
+      "outerLoop": [
+        {
+          "x": -60.0,
+          "y": -25.0
+        },
+        {
+          "x": 60.0,
+          "y": -25.0
+        },
+        {
+          "x": 60.0,
+          "y": 25.0
+        },
+        {
+          "x": -60.0,
+          "y": 25.0
+        }
+      ],
+      "innerLoops": [
+        [
+          {
+            "x": -30.0,
+            "y": 5.0
+          },
+          {
+            "x": -30.0,
+            "y": -5.0
+          },
+          {
+            "x": -40.0,
+            "y": -5.0
+          },
+          {
+            "x": -40.0,
+            "y": 5.0
+          }
+        ],
+        [
+          {
+            "x": 20.0,
+            "y": 5.0
+          },
+          {
+            "x": 20.0,
+            "y": -5.0
+          },
+          {
+            "x": 10.0,
+            "y": -5.0
+          },
+          {
+            "x": 10.0,
+            "y": 5.0
+          }
+        ]
+      ],
+      "outerAreaMm2": 6000.0,
+      "faceAreaMm2": 5800.0,
+      "thicknessMm": 10.0,
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "centroid": [
+        60.3448,
+        25.0,
+        10.0
+      ],
+      "units": "mm",
+      "contourHash": "f3a083badcaf74045cffefc687a045f5",
+      "innerLoopCount": 2,
+      "totalLoopCount": 3,
+      "semantics": "release"
+    },
+    "status": "proposed",
+    "resultRef": null,
+    "decisionReason": null,
+    "isStale": false,
+    "testStub": true,
+    "replayed": false
+  },
+  "views": [
+    {
+      "transferId": "trf-56ec7eb87c",
+      "projectId": "local",
+      "schemaVersion": "1.0",
+      "eventId": "projection-2",
+      "operationId": "projection-2",
+      "source": {
+        "app": "OpenSolid",
+        "artifactId": "part_plate_01",
+        "rev": 2
+      },
+      "target": "OpenCad",
+      "kind": "PartViews",
+      "routeId": "X33",
+      "occurredAt": "2026-12-24T00:00:00Z",
+      "payload": {
+        "views": [
+          {
+            "name": "top",
+            "unit": "mm",
+            "outerLoop": [
+              {
+                "x": -60.0,
+                "y": -25.0
+              },
+              {
+                "x": 60.0,
+                "y": -25.0
+              },
+              {
+                "x": 60.0,
+                "y": 25.0
+              },
+              {
+                "x": -60.0,
+                "y": 25.0
+              }
+            ],
+            "innerLoops": [
+              [
+                {
+                  "x": -30.0,
+                  "y": 5.0
+                },
+                {
+                  "x": -30.0,
+                  "y": -5.0
+                },
+                {
+                  "x": -40.0,
+                  "y": -5.0
+                },
+                {
+                  "x": -40.0,
+                  "y": 5.0
+                }
+              ],
+              [
+                {
+                  "x": 20.0,
+                  "y": 5.0
+                },
+                {
+                  "x": 20.0,
+                  "y": -5.0
+                },
+                {
+                  "x": 10.0,
+                  "y": -5.0
+                },
+                {
+                  "x": 10.0,
+                  "y": 5.0
+                }
+              ]
+            ],
+            "geometryHash": "f3a083badcaf74045cffefc687a045f5"
+          }
+        ],
+        "scale": 1,
+        "edgeRefs": [
+          {
+            "featureId": "f_cut_2",
+            "localKey": "e_8",
+            "entityType": "edge",
+            "canonical": "f_cut_2:edge:e_8",
+            "status": "CURRENT",
+            "midpoint": [
+              70.0,
+              25.0,
+              10.0
+            ],
+            "lengthMm": 10.0
+          }
+        ],
+        "staleDimensionsCount": 0,
+        "hasStaleRefs": false,
+        "semantics": "binding"
+      },
+      "status": "proposed",
+      "resultRef": null,
+      "decisionReason": null,
+      "isStale": false,
+      "testStub": true,
+      "replayed": false
+    },
+    {
+      "transferId": "trf-34c7173e85",
+      "projectId": "local",
+      "schemaVersion": "1.0",
+      "eventId": "projection-3",
+      "operationId": "projection-3",
+      "source": {
+        "app": "OpenSolid",
+        "artifactId": "part_plate_01",
+        "rev": 3
+      },
+      "target": "OpenCad",
+      "kind": "PartViews",
+      "routeId": "X33",
+      "occurredAt": "2026-12-24T00:00:00Z",
+      "payload": {
+        "views": [
+          {
+            "name": "top",
+            "unit": "mm",
+            "outerLoop": [
+              {
+                "x": -60.0,
+                "y": -25.0
+              },
+              {
+                "x": 60.0,
+                "y": -25.0
+              },
+              {
+                "x": 60.0,
+                "y": 25.0
+              },
+              {
+                "x": -60.0,
+                "y": 25.0
+              }
+            ],
+            "innerLoops": [
+              [
+                {
+                  "x": -30.0,
+                  "y": 5.0
+                },
+                {
+                  "x": -30.0,
+                  "y": -5.0
+                },
+                {
+                  "x": -40.0,
+                  "y": -5.0
+                },
+                {
+                  "x": -40.0,
+                  "y": 5.0
+                }
+              ]
+            ],
+            "geometryHash": "8e40089cdd70d5aa6259eb2f998b7203"
+          }
+        ],
+        "scale": 1,
+        "edgeRefs": [
+          {
+            "featureId": "f_cut_2",
+            "localKey": "e_8",
+            "entityType": "edge",
+            "canonical": "f_cut_2:edge:e_8",
+            "status": "DELETED",
+            "midpoint": [
+              70.0,
+              25.0,
+              10.0
+            ],
+            "lengthMm": 10.0
+          }
+        ],
+        "staleDimensionsCount": 1,
+        "hasStaleRefs": true,
+        "semantics": "binding"
+      },
+      "status": "proposed",
+      "resultRef": null,
+      "decisionReason": null,
+      "isStale": false,
+      "testStub": true,
+      "replayed": false
+    }
+  ],
+  "blocked": "CONTOUR_UNCONFIRMED",
+  "solid": "1.1.0"
+}

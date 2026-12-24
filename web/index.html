@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="ru">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <link rel="icon" href="data:," /><title>OpenMath</title
+  ><link rel="stylesheet" href="style.css" />
+  <header>
+    <strong><b>∑</b> OpenMath</strong
+    ><select id="locale" aria-label="Language">
+      <option value="ru">Русский</option>
+      <option value="kk">Қазақша</option>
+      <option value="en">English</option>
+    </select>
+    <button id="save">Сохранить</button
+    ><button id="run" class="primary">▶ Прогон</button>
+  </header>
+  <main>
+    <nav>
+      <h3>Объекты</h3>
+      <div id="objects"></div>
+      <h3>История</h3>
+      <div id="history"></div>
+    </nav>
+    <section>
+      <small>OPENMATH / 01</small>
+      <h1>Расчётный лист</h1>
+      <div class="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Имя</th>
+              <th>Формула</th>
+              <th>Вывод</th>
+              <th>Результат</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <button id="add">＋ Ячейка</button>
+      <details>
+        <summary>Синтаксис</summary>
+        <pre>
+12 см · 0,15 м · L * W · sqrt(4)
+solve([[1,1],[1,-1]],[5,1])
+root(x^2-4;0;3;1e-6;100)</pre>
+      </details>
+      <h2>Ряд</h2>
+      <div class="tools">
+        <button id="series">Из прогонов</button
+        ><label>CSV <input type="file" id="csv" accept=".csv" /></label>
+        <label
+          >Разделитель
+          <select id="sep">
+            <option>;</option>
+            <option>,</option>
+            <option value="&#9;">TAB</option>
+          </select></label
+        ><label>Пропуск <input id="gap" value="NA" /></label>
+      </div>
+      <canvas id="plot" width="1120" height="360" aria-label="X Y"></canvas>
+      <div id="axes"></div>
+    </section>
+    <aside>
+      <h3>Свойства</h3>
+      <label
+        >Знаков после запятой <input id="digits" type="number" min="0" max="12"
+      /></label>
+      <h2 id="selected"></h2>
+      <div id="diag" aria-live="polite"></div>
+      <div id="linkActions"></div>
+      <h3>Зависимости</h3>
+      <div id="graph"></div>
+      <h3>Согласование</h3>
+      <button id="review">Ревизии</button> <button id="outbox">Очередь</button>
+      <button id="audit">Журнал</button>
+      <h3>Проект</h3>
+      <label
+        >OpenSolid JSON <input id="bodyfile" type="file" accept=".json"
+      /></label>
+      <div id="bodyinfo"></div>
+      <label
+        >Прогон JSON <input id="runfile" type="file" accept=".json" /></label
+      ><button id="backup">Скачать ZIP</button
+      ><label
+        >Восстановить ZIP <input type="file" id="restore" accept=".zip"
+      /></label>
+    </aside>
+  </main>
+  <dialog id="loading" aria-label="ZIP">
+    <progress id="fraction" max="1"></progress>
+    <button id="cancel">Отмена</button>
+  </dialog>
+  <footer role="status">
+    <span id="status"></span><span>SI · Asia/Almaty</span>
+  </footer>
+  <dialog id="detail" aria-label="OpenMath">
+    <form method="dialog"><button>Закрыть</button></form>
+    <div id="report"></div>
+    <div class="tools" id="actions">
+      <button id="repeat">Проверить</button><button id="copy">В черновик</button
+      ><button id="json">JSON</button><button id="svg">SVG</button
+      ><button id="pdf">PDF</button><button id="offer">→ OpenSolid</button
+      ><button id="electric">OpenElectric</button><button id="bi">OpenBI</button
+      ><button id="sheet">OpenPDF</button>
+    </div>
+    <p id="message" role="status"></p>
+  </dialog>
+  <dialog id="versions" aria-labelledby="vtitle">
+    <form method="dialog"><button>Закрыть</button></form>
+    <h2 id="vtitle"></h2>
+    <div id="vbody"></div>
+    <p id="verror" role="alert"></p>
+  </dialog>
+  <script src="app.js"></script>
+</html>
